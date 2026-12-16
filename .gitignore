@@ -1,0 +1,6 @@
+# Prevent accidental commits of real machine log files
+*.log
+*.txt
+!README.md
+.DS_Store
+Thumbs.db
