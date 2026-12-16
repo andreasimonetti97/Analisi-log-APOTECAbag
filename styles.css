@@ -1948,3 +1948,112 @@ select:focus,
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* ==========================================================================
+   Simplified Plain-Italian Summary, Step Lists & Minor Notes Drawer
+   ========================================================================== */
+
+.summary-top-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.summary-when {
+  font-size: 13px;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.summary-bullets {
+  margin: 10px 0 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 15px;
+  color: var(--ink-primary);
+}
+
+.summary-bullets li {
+  line-height: 1.5;
+}
+
+.steps-list {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 14px;
+  color: var(--ink-primary);
+  line-height: 1.55;
+}
+
+.minor-disclosure {
+  margin-top: 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 18px;
+}
+
+.minor-list {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.minor-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  background: var(--bg-code);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  font-size: 13.5px;
+}
+
+.minor-row-main {
+  flex: 1;
+  min-width: 240px;
+}
+
+.minor-row-title {
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.minor-row-desc {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  margin-top: 2px;
+}
+
+.minor-row-meta {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+
+.simple-when-line {
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+  font-weight: 500;
+  margin-top: 2px;
+}
+
+.simple-when-line strong {
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+}

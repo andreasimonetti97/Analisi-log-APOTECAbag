@@ -1,15 +1,15 @@
 /**
- * APOTECAbag Diagnostics Engine — Dosing Fails & Technical Fails
- * - Separates Dosing Fails (scarti, fuori tolleranza peso/volume, outcomeCode, lotto,
- *   farmaco, sacca/bulk bag, contesto scatenante) from Technical Fails (allarmi macchina,
- *   robot, driver, Modbus, UV, stampante, eccezioni software).
- * - Provides concrete Italian troubleshooting solutions for every technical failure,
- *   ready to be enriched in-browser with local EPLAN schematic PDF references.
+ * APOTECAbag Diagnostics Engine — Plain-Italian, Operator-Friendly Output
+ * Separates:
+ *   1. Fail di Dosaggio (scarti, fuori tolleranza, lotto, farmaco, pesi, motivo chiaro)
+ *   2. Fail Tecnici Principali (solo veri problemi macchina/hardware/robot, raggruppati
+ *      in modo intelligente e spiegati in italiano semplice con passi pratici)
+ *   3. Note Secondarie / Software (errori UI minori, password errate, doppi avvii,
+ *      chiusure WebSocket, fasi pulizia saltate — tenuti da parte per non fare confusione)
  */
 (function (global) {
   'use strict';
 
-  // Routine INFO messages that must never be flagged as technical anomalies
   const BENIGN_INFO_PATTERNS = [
     /^LivePartsHistory Deleted \d+ row/i,
     /^Traces Deleted \d+ row/i,
@@ -48,38 +48,18 @@
     if (alarmId.includes('ALARM+ROBOT+IN+ERROR')) {
       return `ALARM_CANON|${alarmId}|${(alarmMsg || '').trim().toLowerCase()}`;
     }
+    // Group all robot "NOT READY" operational blocks together so they don't flood the user
+    if (
+      /Robot\.Tasks\.(RobotExecuteMission|RobotResetError)/i.test(alarmId) ||
+      /robot\s+not\s+ready\s+to\s+(move|end|execute)/i.test(alarmMsg || '')
+    ) {
+      return 'ALARM_CANON|ROBOT_NOT_READY_GROUP';
+    }
     return `ALARM_CANON|${alarmId}`;
   }
 
-  const TASK_LABELS = {
-    clean: 'pulizia / sanificazione',
-    uvlampclean: 'sanificazione con lampada UV',
-    skippablestorezoneclean: 'pulizia zona stoccaggio (StoreZoneClean)',
-    resetcarriers: 'reset carrier / navette',
-    resetting: 'reset generale macchina',
-    alarm: 'gestione allarme',
-    switchon: 'accensione',
-    switchoff: 'spegnimento',
-    shaking: 'agitazione (shaker)',
-    loading: 'caricamento',
-    unloading: 'scaricamento',
-    compounding: 'allestimento / preparazione',
-    dosing: 'dosaggio',
-    weighing: 'pesatura',
-    homing: 'azzeramento assi (homing)',
-    calibration: 'calibrazione',
-    initialization: 'inizializzazione'
-  };
-
-  function humanTaskName(raw) {
-    if (!raw) return 'operazione di macchina';
-    const last = raw.split('.').pop();
-    const key = last.toLowerCase().replace(/[^a-z]/g, '');
-    return TASK_LABELS[key] || raw;
-  }
-
   function formatDurationIT(ms) {
-    if (!ms || ms < 1000) return 'istantaneo (<1s)';
+    if (!ms || ms < 1000) return 'pochi secondi';
     const totalSec = Math.round(ms / 1000);
     const days = Math.floor(totalSec / 86400);
     const hours = Math.floor((totalSec % 86400) / 3600);
@@ -90,16 +70,16 @@
     if (hours > 0) parts.push(`${hours}h`);
     if (mins > 0) parts.push(`${mins}m`);
     if (days === 0 && hours === 0 && secs > 0) parts.push(`${secs}s`);
-    return parts.join(' ') || '<1s';
+    return parts.join(' ') || 'pochi secondi';
   }
 
   function formatCadenceIT(count, spanMs) {
-    if (count <= 1 || !spanMs || spanMs <= 0) return 'evento singolo';
+    if (count <= 1 || !spanMs || spanMs <= 0) return '1 volta';
     const avgSec = spanMs / 1000 / (count - 1);
     if (avgSec < 1) return `~${Math.round(1000 / Math.max(avgSec * 1000, 1))} volte/sec`;
-    if (avgSec < 90) return `circa ogni ${Math.round(avgSec)}s`;
-    if (avgSec < 3600) return `circa ogni ${Math.round(avgSec / 60)} min`;
-    return `circa ogni ${(avgSec / 3600).toFixed(1)}h`;
+    if (avgSec < 90) return `ogni ~${Math.round(avgSec)}s`;
+    if (avgSec < 3600) return `ogni ~${Math.round(avgSec / 60)} min`;
+    return `ogni ~${(avgSec / 3600).toFixed(1)}h`;
   }
 
   function truncate(str, max) {
@@ -118,11 +98,10 @@
   }
 
   // ===========================================================================
-  // DOSING FAILS & PRODUCTION EXTRACTION
+  // 1. DOSING FAILS EXTRACTION (Simple & Direct)
   // ===========================================================================
 
   function parseLotCatalogMessage(msg) {
-    // Format: M188279#Vancomycin 750 mg in D5W 250 mL (42)#1000000220#Vancomycin Bulk Bag#7.5ml#302510301#D5W 250ml Viaflex BAG#20261130000000#N#42#|...
     if (!msg || !/^M\d+#/.test(msg)) return [];
     const chunks = msg.slice(1).split('|').filter(Boolean);
     const lots = [];
@@ -151,90 +130,92 @@
     const lower = fail.toleranceLowerMg;
     const upper = fail.toleranceUpperMg;
 
-    // 1. Quantitative tolerance failure (overdose / underdose)
     if (measured !== null && lower !== null && upper !== null) {
       if (measured > upper) {
         const diff = Math.round(measured - upper);
         return {
-          errorType: 'Sovradosaggio (fuori tolleranza superiore)',
-          explanation:
-            `Il peso/volume dosato (${(measured / 1000).toFixed(3)} g / ${measured} mg) ha superato il limite massimo di tolleranza (${upper} mg, fascia consentita ${lower}–${upper} mg) di +${diff} mg. La preparazione è stata scartata per sicurezza.`,
-          action:
-            `Verificare taratura/stabilità della bilancia di dosaggio, eventuale gocciolamento o sifonamento della pompa peristaltica/tubo, e controllare che la sacca finale non abbia subito urti o trazioni durante l'iniezione.`
+          errorType: `Sovradosaggio: +${diff} mg sopra il limite`,
+          explanation: `La macchina ha dosato ${measured} mg (${(measured / 1000).toFixed(2)} g), ma il massimo consentito era ${upper} mg. La sacca è stata scartata automaticamente.`,
+          steps: [
+            'Controlla che la bilancia non abbia subito urti, correnti d’aria o trazioni del tubo.',
+            'Verifica che il tubo della pompa peristaltica non goccioli o non sia schiacciato male.',
+            'Se capita di nuovo sulla stessa sacca, verifica la calibrazione della bilancia.'
+          ]
         };
       }
       if (measured < lower) {
         const diff = Math.round(lower - measured);
         return {
-          errorType: 'Sottodosaggio (fuori tolleranza inferiore)',
-          explanation:
-            `Il peso/volume dosato (${(measured / 1000).toFixed(3)} g / ${measured} mg) è risultato inferiore al limite minimo di tolleranza (${lower} mg, fascia consentita ${lower}–${upper} mg) di -${diff} mg. La preparazione è stata scartata.`,
-          action:
-            `Verificare se la Bulk Bag o il flacone sorgente era quasi vuoto, se c'erano bolle d'aria nel tubo/priming, oppure se l'ago/spike è ostruito o mal forato.`
+          errorType: `Sottodosaggio: -${diff} mg sotto il limite`,
+          explanation: `La macchina ha dosato solo ${measured} mg (${(measured / 1000).toFixed(2)} g), ma il minimo consentito era ${lower} mg. La sacca è stata scartata automaticamente.`,
+          steps: [
+            'Controlla se la Bulk Bag o il flacone sorgente era finito o quasi vuoto.',
+            'Verifica che non ci siano bolle d’aria nel tubo o problemi di priming.',
+            'Controlla che lo spike/ago sia forato bene e non ostruito.'
+          ]
         };
       }
     }
 
-    // 2. Known outcomeCode -744: Scrap after Error on Final Product
     if (code === -744 || instr.includes('scrap the preparation after error on final product')) {
       return {
-        errorType: 'Scarto preparazione per errore sul prodotto finale (codice -744)',
-        explanation:
-          `La preparazione è stata scartata dal sistema ("${fail.instructionCode || 'Scrap the preparation after Error on Final Product'}", outcomeCode -744). Succede quando si verifica un blocco/allarme o un'interruzione anomala mentre la sacca finale è in lavorazione e il sistema non può più garantire la conformità del dosaggio.`,
-        action:
-          `Controllare l'allarme tecnico o l'intervento operatore immediatamente precedente (es. fermo robot, errore stampante, pulsante STOP o risposta al popup di ripristino) per individuare cosa ha interrotto la preparazione, quindi smaltire la sacca scartata e ripetere il dosaggio.`
+        errorType: 'Sacca scartata dopo un blocco macchina (codice -744)',
+        explanation: `La preparazione non è stata completata ed è stata mandata allo scarto dal sistema perché si è verificato un blocco/errore mentre la sacca era in lavorazione.`,
+        steps: [
+          'Guarda qui sotto l’allarme o il messaggio operatore appena precedente per vedere cosa ha fermato la macchina.',
+          'Smaltisci la sacca scartata, verifica che l’area di lavoro sia libera e ripeti la preparazione.'
+        ]
       };
     }
 
-    // 3. Instruction-specific dosing fails
     if (instr.includes('check_injection_bulkbag')) {
       return {
-        errorType: `Errore verifica iniezione da Bulk Bag${code !== null ? ` (codice ${code})` : ''}`,
-        explanation:
-          `Il controllo gravimetrico sull'iniezione dalla sacca madre (Bulk Bag) ha dato esito negativo (rejected: True${code !== null ? `, outcomeCode: ${code}` : ''}). Il liquido trasferito non rientra nei parametri attesi.`,
-        action:
-          `Controllare residuo e integrità della Bulk Bag, assenza di aria nella linea peristaltica, corretto inserimento dello spike e stabilità della bilancia.`
+        errorType: `Errore di dosaggio da Bulk Bag${code !== null ? ` (codice ${code})` : ''}`,
+        explanation: `Il controllo peso dopo l’iniezione dalla Bulk Bag è fallito e la preparazione è stata scartata.`,
+        steps: [
+          'Controlla il liquido rimasto nella Bulk Bag e l’inserimento dello spike.',
+          'Verifica che non ci sia aria nella linea della pompa peristaltica e controlla la bilancia.'
+        ]
       };
     }
 
     if (instr.includes('check_injection_solvent')) {
       return {
-        errorType: `Errore verifica iniezione solvente${code !== null ? ` (codice ${code})` : ''}`,
-        explanation:
-          `Il controllo dell'iniezione solvente/diluente non è andato a buon fine (rejected: True${code !== null ? `, outcomeCode: ${code}` : ''}).`,
-        action:
-          `Verificare la sacca/linea del solvente, la pompa peristaltica del diluente e la lettura della bilancia.`
+        errorType: `Errore di dosaggio solvente${code !== null ? ` (codice ${code})` : ''}`,
+        explanation: `Il controllo peso sull’iniezione del solvente/diluente non è andato a buon fine.`,
+        steps: [
+          'Controlla la sacca solvente, il tubo della pompa diluente e la lettura della bilancia.'
+        ]
       };
     }
 
     if (instr.includes('check_injection_component') || instr.includes('vial')) {
       return {
-        errorType: `Errore verifica dosaggio componente / flacone${code !== null ? ` (codice ${code})` : ''}`,
-        explanation:
-          `Il controllo del dosaggio del componente/farmaco ha marcato la preparazione come scartata (rejected: True${code !== null ? `, outcomeCode: ${code}` : ''}).`,
-        action:
-          `Controllare volume residuo nel flacone (vial), eventuale schiuma/bolle d'aria, ago/siringa e calibrazione bilancia.`
+        errorType: `Errore di dosaggio farmaco / flacone${code !== null ? ` (codice ${code})` : ''}`,
+        explanation: `Il controllo del dosaggio del principio attivo ha dato esito negativo e la preparazione è stata scartata.`,
+        steps: [
+          'Controlla se il flacone era vuoto, con schiuma/bolle d’aria o forato male.',
+          'Verifica ago/siringa e stabilità della bilancia.'
+        ]
       };
     }
 
-    // 4. Generic fallback dosing fail
     return {
-      errorType: `Fail di dosaggio${code !== null ? ` (codice ${code})` : ''}`,
-      explanation:
-        `Il sistema ha registrato uno scarto o fallimento di dosaggio (${fail.instructionCode || fail.rawReason || 'esito negativo'}).`,
-      action:
-        `Verificare le righe del ciclo di iniezione nel Log Completo (pesi, tolleranze ed eventuali allarmi concomitanti) prima di riavviare il lotto.`
+      errorType: `Scarto di dosaggio${code !== null ? ` (codice ${code})` : ''}`,
+      explanation: `La preparazione è stata scartata dal sistema (${fail.instructionCode || 'esito negativo'}).`,
+      steps: [
+        'Controlla le righe di dettaglio qui sotto per verificare pesi ed eventuali allarmi nello stesso minuto.'
+      ]
     };
   }
 
   function extractDosingReport(allEntries) {
     const dosingFails = [];
     const completedPreparations = [];
-    const knownLots = new Map(); // lotId -> lot info
+    const knownLots = new Map();
     let activeLot = null;
-
-    // Rolling state of current dosing cycle
     let curCycle = null;
+
     const ensureCycle = (entry) => {
       if (!curCycle) {
         curCycle = {
@@ -253,8 +234,7 @@
       return curCycle;
     };
 
-    // Track recent technical alarms & audit actions to link context to dosing fails
-    const recentEvents = []; // { utcMs, kind, summary, lineNo }
+    const recentEvents = [];
 
     for (let i = 0; i < allEntries.length; i++) {
       const e = allEntries[i];
@@ -263,19 +243,13 @@
       const src = e.source || '';
       const mth = e.method || '';
 
-      // 1. Track active lot catalog from RequestsEngine
       if (src === 'RequestsEngine' && /^M\d+#/.test(fl)) {
         const lots = parseLotCatalogMessage(fl);
-        for (const lot of lots) {
-          knownLots.set(lot.lotId, lot);
-        }
-        if (lots.length > 0 && !activeLot) {
-          activeLot = lots[0];
-        }
+        for (const lot of lots) knownLots.set(lot.lotId, lot);
+        if (lots.length > 0 && !activeLot) activeLot = lots[0];
         continue;
       }
 
-      // 2. Track active lot started via AuditTrailService
       if (src === 'AuditTrailService') {
         const lm = fl.match(/start Lot N\.@\s*(\d+)\s*\(([^)]+)\)/i);
         if (lm) {
@@ -299,7 +273,6 @@
         continue;
       }
 
-      // 3. Track recent machine alarms for context correlation
       if (src === 'DiagnosticMessage' && mth === 'OnFired' && !/^StationStopAlarm/i.test(fl)) {
         const am = fl.match(/Message = (.+?)\s+FireTime =/i);
         if (am) {
@@ -313,13 +286,9 @@
         }
       }
 
-      // 4. Track Injection / Dosing cycle telemetry
       if (src === 'Injection' && mth === 'ExecutionOfInstruction') {
         const tm = fl.match(/^Tolerance:\s*([\d.]+)/i);
-        if (tm) {
-          const c = ensureCycle(e);
-          c.tolerancePct = parseFloat(tm[1]);
-        }
+        if (tm) ensureCycle(e).tolerancePct = parseFloat(tm[1]);
       } else if (src === 'Injection' && mth === 'InjectVolume') {
         let m = fl.match(/(BAG|VIAL) DOSING:\s*Preparation ID\s*(\d+)\s*\|\s*Final volume to inject:\s*([\d.]+)/i);
         if (m) {
@@ -346,16 +315,12 @@
         }
         m = fl.match(/total weight:\s*([\d.]+)/i);
         if (m) {
-          const c = ensureCycle(e);
-          c.totalWeightG = parseFloat(m[1]);
+          ensureCycle(e).totalWeightG = parseFloat(m[1]);
           continue;
         }
       } else if (src === 'CheckInjection' && mth === 'ExecutionOfInstruction') {
         const m = fl.match(/Out Tolerance:\s*([\d.-]+)/i);
-        if (m) {
-          const c = ensureCycle(e);
-          c.measuredWeightMg = parseFloat(m[1]);
-        }
+        if (m) ensureCycle(e).measuredWeightMg = parseFloat(m[1]);
       } else if (src === 'CheckInjection' && mth === 'Evaluate') {
         let m = fl.match(/in tolerance upper:\s*([\d.-]+),\s*in tolerance lower\s*([\d.-]+)/i);
         if (m) {
@@ -370,18 +335,8 @@
           const outcomeCode = parseInt(m[3], 10);
           const rejected = m[4].toLowerCase() === 'true';
           if (!rejected && outcomeCode === 0) {
-            completedPreparations.push({
-              entry: e,
-              prepId: c.prepId,
-              station: c.station,
-              targetVolume: c.targetVolume,
-              measuredWeightMg: c.measuredWeightMg,
-              toleranceLowerMg: c.toleranceLowerMg,
-              toleranceUpperMg: c.toleranceUpperMg,
-              lot: activeLot
-            });
+            completedPreparations.push({ entry: e, prepId: c.prepId, station: c.station, lot: activeLot });
           } else {
-            // Dosing rejection directly in CheckInjection!
             const fail = buildDosingFailRecord(e, {
               prepId: c.prepId,
               station: c.station,
@@ -413,7 +368,6 @@
           const outcomeCode = parseInt(m[2], 10);
           const instructionCode = m[3].trim();
           if (rejected || outcomeCode !== 0) {
-            // Avoid double-counting if CheckInjection already logged the exact same fail within 500ms
             const prevFail = dosingFails[dosingFails.length - 1];
             const isDup =
               prevFail &&
@@ -424,7 +378,7 @@
             if (!isDup) {
               const fail = buildDosingFailRecord(e, {
                 prepId: curCycle?.prepId ?? null,
-                station: curCycle?.station ?? 'BagDoser / FinalProduct',
+                station: curCycle?.station ?? 'Dosaggio',
                 outcomeCode,
                 instructionCode,
                 targetVolume: curCycle?.targetVolume ?? null,
@@ -466,7 +420,6 @@
   }
 
   function buildDosingFailRecord(entry, info) {
-    // Look ahead up to 8 entries for Live preparation ID or M<lotId>#<drug>
     let prepId = info.prepId;
     let lot = info.lot ? { ...info.lot } : null;
 
@@ -478,13 +431,10 @@
       }
       if (next.source === 'RequestsEngine' && /^M\d+#/.test(next.message)) {
         const lots = parseLotCatalogMessage(next.message.split('\n')[0].trim());
-        if (lots.length > 0) {
-          lot = lots[0];
-        }
+        if (lots.length > 0) lot = lots[0];
       }
     }
 
-    // Grab recent alarms / operator actions within last 5 minutes before this fail
     const linkedContext = [];
     if (entry.utcMs !== null) {
       for (let k = info.recentEvents.length - 1; k >= 0; k--) {
@@ -519,143 +469,108 @@
       ...base,
       errorType: diag.errorType,
       explanation: diag.explanation,
-      action: diag.action
+      steps: diag.steps,
+      action: diag.steps.join(' ')
     };
   }
 
   // ===========================================================================
-  // TECHNICAL FAILS CLASSIFICATION & ITALIAN SOLUTIONS
+  // 2. TECHNICAL FAILS (Plain-Italian, Short Steps, Minor Noise Separated!)
   // ===========================================================================
 
-  function explainAlarmDetail(component, alarmCode, alarmDesc, taskType, taskCode) {
+  function explainAlarmDetail(component, alarmCode, alarmDesc) {
     const lowerDesc = (alarmDesc || '').toLowerCase();
     const lowerCode = (alarmCode || '').toLowerCase();
-    const taskLabel = humanTaskName(taskType || taskCode);
-
-    let title = `Allarme ${component}${taskType ? ` — Task ${taskType} interrotto` : ''}`;
-    let whatHappened = '';
-    let solution = '';
-    let checks = [];
 
     if (lowerDesc.includes('not able to turn on') || lowerCode.includes('switchon')) {
-      title = `Mancata accensione ${component} (blocco ${taskLabel})`;
-      whatHappened =
-        `La macchina ha tentato di eseguire il ciclo di ${taskLabel} (${taskCode || component}), ma il dispositivo ${component} non ha confermato l'accensione ("${alarmDesc}"). L'automazione ha quindi abortito il task generando l'allarme ${alarmCode}.`;
-      solution =
-        `Verificare in ordine: 1) che arrivi alimentazione al componente ${component} (fusibile/sezionatore/relè di comando a monte); 2) lo stato fisico del carico (es. lampada/reattore/attuatore bruciato o scollegato); 3) il trasduttore di corrente o contatto di feedback che conferma al PLC l'effettiva accensione. Se il carico è acceso ma l'allarme resta, il problema è sul circuito di feedback/misura corrente.`;
-      checks = [
-        `Controllare alimentazione, protezioni e connettori del componente ${component}.`,
-        `Verificare interblocchi di sicurezza (sportelli, consenso pulsante UV, E-Stop).`,
-        `Verificare il sensore/trasduttore di feedback corrente o stato verso il PLC.`
-      ];
-    } else if (lowerDesc.includes('not able to turn off') || lowerCode.includes('switchoff')) {
-      title = `Mancato spegnimento ${component} (blocco ${taskLabel})`;
-      whatHappened =
-        `Durante ${taskLabel} (${taskCode || component}), il dispositivo ${component} non ha confermato lo spegnimento ("${alarmDesc}").`;
-      solution =
-        `Controllare il relè/contattore di comando di ${component} per verificare che i contatti non siano rimasti incollati e verificare sul PLC che il segnale di ritorno (feedback) torni a zero quando l'uscita è disattivata.`;
-      checks = [
-        `Verificare relè/contattore di ${component} (contatto incollato).`,
-        `Controllare lo stato dell'ingresso di feedback sul PLC.`
-      ];
-    } else if (lowerDesc.includes('stop button pressed') || lowerCode.includes('stop+button+pressed')) {
-      title = 'Pulsante di arresto / emergenza premuto (STOP BUTTON)';
-      whatHappened =
-        `È stato attivato il pulsante fisico di STOP / arresto macchina ("${alarmDesc}"). Il sistema ha interrotto le movimentazioni e messo in sicurezza le stazioni.`;
-      solution =
-        `Ruotare/sbloccare il fungo o pulsante di STOP, controllare visivamente che l'area di lavoro (robot, caroselli, sportelli) sia libera da collisioni o sacche fuori posizione, riarmare il circuito di sicurezza (Safety Reset) ed eseguire il reset generale da interfaccia.`;
-      checks = [
-        `Verificare se la pressione è stata volontaria (operatore) o dovuta a falso contatto sul circuito sicurezza.`,
-        `Eseguire il riarmo sicurezze e la procedura di Resetting macchina.`
-      ];
-    } else if (lowerDesc.includes('autohome failed')) {
-      title = 'Allarme Robot: azzeramento automatico fallito (AutoHome failed)';
-      whatHappened =
-        `Il robot non è riuscito a completare la procedura di azzeramento automatico ("${alarmDesc}"), bloccando il ripristino della macchina.`;
-      solution =
-        `Aprire la camera in sicurezza e verificare che non ci siano flaconi, sacche, tappi o ostacoli lungo il percorso del braccio robotico. Controllare sul controller/teach pendant del robot eventuali errori di collisione, coppia eccessiva o assi non abilitati, quindi portare il robot in zona libera e ripetere l'AutoHome.`;
-      checks = [
-        `Ispezionare fisicamente l'area di lavoro del robot per ostacoli o parti cadute.`,
-        `Controllare gli errori sul controller del robot e ripetere l'azzeramento.`
-      ];
-    } else if (lowerDesc.includes('gripper state error')) {
-      title = 'Allarme Robot: errore stato pinza (Gripper State Error)';
-      whatHappened =
-        `Il robot ha rilevato una posizione o uno stato incoerente della pinza di presa ("${alarmDesc}"): la pinza non risulta né correttamente aperta né correttamente chiusa sul pezzo atteso.`;
-      solution =
-        `Controllare subito la pinza (gripper) del robot: rimuovere eventuali flaconi, sacche o residui incastrati tra le ganasce. Se la pinza è libera, verificare la pressione dell'aria compressa (se pneumatica), il corretto funzionamento dei microinterruttori/sensori magnetici di finecorsa pinza e il cavo sul polso del robot.`;
-      checks = [
-        `Verificare assenza di corpi incastrati tra le ganasce del gripper.`,
-        `Controllare sensori finecorsa pinza, cablaggio polso e linea pneumatica.`
-      ];
-    } else if (lowerDesc.includes('not ready to move after resetting')) {
-      title = 'Robot non pronto al movimento dopo il reset';
-      whatHappened =
-        `Dopo il comando RobotResetError, il controller del robot non ha restituito lo stato di "pronto al movimento" ("${alarmDesc}"), bloccando anche il reset dei carrier.`;
-      solution =
-        `Verificare che non ci sia ancora un allarme hardware attivo sul robot (motori spenti / Servo OFF, emergenza o sportello aperto, errore gripper o collisione non resettata). Se il reset software non sblocca il controller, eseguire un reset completo del controller robot o riavviare la potenza ausiliaria dopo aver verificato le sicurezze.`;
-      checks = [
-        `Controllare stato sicurezze/sportelli e LED/errori sul controller robot.`,
-        `Verificare gli allarmi robot scattati subito prima (es. AutoHome, Gripper, STOP).`
-      ];
-    } else if (lowerDesc.includes('not ready to end mission')) {
-      title = 'Robot non pronto a concludere la missione';
-      whatHappened =
-        `Durante una missione robot (RobotExecuteMission), il braccio non ha confermato la fine missione nello stato previsto ("${alarmDesc}"), facendo andare in allarme il ciclo.`;
-      solution =
-        `Controllare dove si è fermato il braccio robotico (stazione sorgente o destinazione): verificare che lo sportello/alloggiamento (PartHousing) si sia aperto correttamente, che il pezzo non sia impigliato e che non sia intervenuto uno STOP o un errore pinza. Liberare l'eventuale impedimento ed eseguire il Reset Carriers.`;
-      checks = [
-        `Verificare posizione fisica del robot e stato del pezzo in pinza.`,
-        `Controllare la comunicazione/handshake PLC ↔ Robot.`
-      ];
-    } else if (lowerDesc.includes('not ready to execute mission')) {
-      title = 'Robot non pronto ad avviare la missione';
-      whatHappened =
-        `Il software ha inviato un comando di missione al robot, ma il robot non era in stato pronto per eseguirla ("${alarmDesc}").`;
-      solution =
-        `Assicurarsi che il robot abbia completato la fase di reset/homing senza errori e che non sia rimasta appesa una missione precedente. Eseguire un ciclo di Resetting macchina e verificare lo stato dei motori robot.`;
-      checks = [
-        `Verificare che il robot sia in Automatico/Ready e senza allarmi attivi.`,
-        `Controllare l'eventuale errore robot precedente nella Timeline.`
-      ];
-    } else if (lowerDesc.includes('motor error') || lowerCode.includes('motor+error')) {
-      const target = /printer/i.test(component) ? `motore rotazione stampante (${component})` : `motore ${component}`;
-      title = `Errore motore su ${target}`;
-      whatHappened =
-        `L'azionamento del ${target} ha segnalato un errore motore ("${alarmDesc}"), bloccando la movimentazione del gruppo.`;
-      solution =
-        `Verificare prima meccanicamente che il gruppo ${component} ruoti/scorra liberamente senza etichette, sacche o detriti incastrati. Poi controllare il driver motore nel quadro elettrico (LED rosso/codice di fault, alimentazione 24V/potenza, fusibile e cavo encoder/motore) e procedere con un reset drive o ciclo di spegnimento/riaccensione.`;
-      checks = [
-        `Controllare inceppamenti meccanici o etichette bloccate sul gruppo ${component}.`,
-        `Verificare LED di stato del driver, fusibili e cablaggio motore/encoder.`
-      ];
-    } else if (/(timeout|time out|not reached|position|axis|move|home)/i.test(lowerDesc + ' ' + lowerCode)) {
-      title = `Errore movimento / timeout ${component}`;
-      whatHappened =
-        `Il ciclo di ${taskLabel} (${taskCode || component}) si è fermato perché ${component} non ha raggiunto la posizione attesa entro il timeout ("${alarmDesc}").`;
-      solution =
-        `Controllare eventuali blocchi meccanici o sensori di finecorsa disallineati su ${component}; verificare azionamento/motore, pressione pneumatica (se cilindro ad aria) e lettura encoder/sensori sul PLC.`;
-      checks = [
-        `Verificare assenza di ostruzioni meccaniche e stato finecorsa su ${component}.`,
-        `Controllare alimentazione attuatore/motore e segnali di ingresso PLC.`
-      ];
-    } else {
-      whatHappened =
-        `Il sistema ha generato l'allarme "${alarmDesc}" sul modulo ${component} (codice: ${alarmCode}).`;
-      solution =
-        `Individuare il modulo/sigla ${component} sullo schema elettrico (se caricato, vedi fogli collegati qui sotto), verificare alimentazione, fusibili e sensori associati, quindi eseguire il reset allarmi da HMI.`;
-      checks = [
-        `Verificare stato fisico e alimentazione del componente ${component}.`,
-        `Controllare le righe precedenti nel Log Completo per vedere cosa ha preceduto l'allarme.`
-      ];
+      return {
+        title: `Il componente ${component} non si accende (ciclo pulizia bloccato)`,
+        whatHappened: `La macchina ha provato ad accendere ${component} durante la pulizia, ma non ha ricevuto conferma che si sia acceso e ha bloccato il ciclo.`,
+        steps: [
+          `Controlla se arriva corrente al componente ${component} (fusibile, alimentazione, connettore).`,
+          `Verifica che il componente o la lampada collegata non sia bruciato/scollegato.`,
+          `Se fisicamente si accende ma l’errore resta, controlla il sensore/trasduttore di corrente che manda il segnale di ritorno al PLC.`
+        ]
+      };
     }
 
-    return { title, whatHappened, solution, checks };
+    if (lowerDesc.includes('not able to turn off') || lowerCode.includes('switchoff')) {
+      return {
+        title: `Il componente ${component} non si spegne`,
+        whatHappened: `La macchina ha comandato lo spegnimento di ${component}, ma risulta ancora acceso.`,
+        steps: [
+          `Controlla che il relè di comando di ${component} non abbia il contatto incollato.`,
+          `Verifica il segnale di ritorno sul PLC.`
+        ]
+      };
+    }
+
+    if (lowerDesc.includes('stop button pressed') || lowerCode.includes('stop+button+pressed')) {
+      return {
+        title: 'È stato premuto il pulsante di STOP / Emergenza',
+        whatHappened: `Qualcuno (o un contatto sul circuito di sicurezza) ha premuto il pulsante di STOP. La macchina si è fermata subito per sicurezza.`,
+        steps: [
+          `Sblocca il fungo/pulsante di STOP e verifica che dentro la macchina non ci sia nulla fuori posto.`,
+          `Riarma le sicurezze e fai il reset macchina dal pannello.`
+        ]
+      };
+    }
+
+    if (lowerDesc.includes('autohome failed')) {
+      return {
+        title: 'Robot bloccato: azzeramento automatico fallito (AutoHome)',
+        whatHappened: `Il braccio robotico non è riuscito a tornare nella sua posizione di riposo (Home).`,
+        steps: [
+          `Guarda dentro la camera di lavoro che non ci siano flaconi, sacche o tappi caduti in mezzo al percorso del robot.`,
+          `Controlla sul controller del robot se c’è un errore di collisione o motori spenti, poi ripeti l’AutoHome.`
+        ]
+      };
+    }
+
+    if (lowerDesc.includes('gripper state error')) {
+      return {
+        title: 'Robot bloccato: errore sulla pinza (Gripper)',
+        whatHappened: `La pinza del robot non risulta né aperta né chiusa come previsto (probabile pezzo incastrato o sensore pinza fuori posizione).`,
+        steps: [
+          `Controlla subito la pinza del robot e togli eventuali sacche, flaconi o tappi incastrati.`,
+          `Se la pinza è libera, controlla pressione aria, sensori di apertura/chiusura sulla pinza e cavo sul polso.`
+        ]
+      };
+    }
+
+    if (/not ready to (move after resetting|end mission|execute mission)/i.test(lowerDesc)) {
+      return {
+        title: 'Robot non pronto a muoversi o a completare la missione',
+        whatHappened: `Il robot non ha risposto come "pronto" ai comandi di lavoro o di reset (capita spesso dopo uno STOP, un errore pinza o una collisione non ancora sbloccata).`,
+        steps: [
+          `Controlla che tutti gli sportelli siano chiusi e che non ci siano allarmi attivi sul controller del robot.`,
+          `Verifica visivamente la posizione del braccio e del pezzo in pinza, poi fai un Reset completo della macchina (se non sblocca, riavvia il controller robot).`
+        ]
+      };
+    }
+
+    if (lowerDesc.includes('motor error') || lowerCode.includes('motor+error')) {
+      const target = /printer/i.test(component) ? 'stampante (rotazione etichette)' : component;
+      return {
+        title: `Motore bloccato sulla ${target}`,
+        whatHappened: `Il motore di ${component} è andato in errore e si è fermato.`,
+        steps: [
+          `Controlla a mano che non ci siano etichette, sacche o parti incastrate che bloccano la rotazione.`,
+          `Apri il quadro elettrico e guarda se il driver del motore ha un LED rosso acceso; prova a togliere e ridare alimentazione al driver.`
+        ]
+      };
+    }
+
+    return {
+      title: `Allarme su ${component}: ${alarmDesc}`,
+      whatHappened: `Il componente ${component} ha generato l’allarme "${alarmDesc}" fermando il ciclo.`,
+      steps: [
+        `Controlla fisicamente il componente ${component} e la sua alimentazione (se carichi lo schema PDF vedi subito il foglio esatto).`,
+        `Fai il reset allarmi dal pannello operatore.`
+      ]
+    };
   }
 
-  /**
-   * Classify a single log entry as a Technical Fail (returns null if routine or handled as Dosing Fail).
-   */
   function classifyTechnicalEntry(entry) {
     if (entry.isDosingFail) return null;
 
@@ -677,17 +592,15 @@
         return {
           signature: 'STATION_STOP_BY_SOFTWARE',
           severity: 'warning',
+          tier: 'minor',
           category: 'Arresto Stazioni',
           role: 'consequence',
-          component: 'Stazioni macchina',
+          component: 'Stazioni',
           code: 'StationStopAlarm',
-          title: 'Stazioni macchina fermate dal software',
-          whatHappened:
-            `Le stazioni di processo sono state arrestate dal software ("stopped by software") in seguito a uno STOP o allarme di sistema.`,
-          solution:
-            `Questo arresto è una protezione automatica: risolvere prima l'allarme critico scattato nello stesso istante (es. STOP BUTTON o allarme Robot), quindi eseguire il reset macchina.`,
-          checks: [`Verificare l'allarme principale scattato nello stesso secondo.`],
-          shortLabel: 'Arresto automatico stazioni da software',
+          title: 'Stazioni fermate automaticamente per sicurezza',
+          whatHappened: `Il software ha fermato le stazioni di lavoro come reazione di sicurezza a uno STOP o a un allarme.`,
+          steps: [`È solo una conseguenza: risolvi prima l’allarme principale qui sopra.`],
+          shortLabel: 'Stazioni fermate da software',
           extraDetail: sm[2]
         };
       }
@@ -699,175 +612,173 @@
         const alarmMsg = am[3].trim();
 
         if (/^Due to alarm:/i.test(alarmMsg)) {
-          const taskLabel = humanTaskName(alarmSrc);
           const inner = alarmMsg.replace(/^Due to alarm:\s*/i, '').trim();
           return {
             signature: `CASCADE_BENCH_ALARM|${alarmSrc}|${inner.split(':')[0]}`,
             severity: 'warning',
-            category: 'Blocco Procedura',
+            tier: 'minor',
+            category: 'Effetto secondario',
             role: 'consequence',
             component: alarmSrc,
             code: alarmId,
-            title: `Procedura ${taskLabel} bloccata da allarme`,
-            whatHappened: `La procedura di ${taskLabel} (${alarmSrc}) non ha potuto completarsi a causa dell'allarme: "${truncate(inner, 200)}".`,
-            solution: `Risolvere prima l'allarme scatenante indicato nel messaggio, poi ripetere la procedura di ${taskLabel}.`,
-            checks: [`Verificare l'allarme principale collegato.`],
-            shortLabel: `${alarmSrc} bloccato: ${truncate(inner, 90)}`
+            title: `Reset macchina bloccato da un altro allarme`,
+            whatHappened: `La procedura ${alarmSrc} non è riuscita a partire a causa dell’allarme: "${truncate(inner, 140)}".`,
+            steps: [`Risolvi prima l’allarme principale collegato.`],
+            shortLabel: `${alarmSrc} bloccato`
           };
         }
 
         if (alarmSrc === 'Bench.Alarm') {
-          const isMaxTime = /didn't stop in the specific maximum time/i.test(alarmMsg);
           return {
             signature: `BENCH_ALARM|${normalizeMessageSignature(alarmMsg)}`,
             severity: 'warning',
-            category: 'Timeout Arresto Task',
+            tier: 'minor',
+            category: 'Timeout',
             role: 'consequence',
             component: 'Bench.Alarm',
             code: alarmId,
-            title: isMaxTime
-              ? 'Allarme: un task non si è fermato entro il tempo massimo'
-              : 'Allarme Bench.Alarm: timeout scaduto',
-            whatHappened: `La gestione allarmi (${alarmSrc}) ha segnalato "${alarmMsg}" perché un task operativo non si è arrestato nei tempi previsti.`,
-            solution: `Eliminare la causa che tiene bloccato il task in attesa (es. pulsante UV, allarme hardware o stato di blocco precedente) e ripetere il reset allarmi.`,
-            checks: [`Controllare i task rimasti in attesa (es. UVLampClean) negli istanti precedenti.`],
-            shortLabel: `Bench.Alarm: ${alarmMsg}`
+            title: 'Un’operazione non si è fermata in tempo (timeout)',
+            whatHappened: `La gestione allarmi ha segnalato "${alarmMsg}".`,
+            steps: [`Risolvi l’allarme principale collegato e ripeti il reset.`],
+            shortLabel: `Timeout: ${alarmMsg}`
           };
         }
 
         const component = alarmSrc.split('.')[0] || alarmId.split('.')[0];
-        const explained = explainAlarmDetail(component, alarmId, alarmMsg, null, alarmSrc);
+        const explained = explainAlarmDetail(component, alarmId, alarmMsg);
         return {
           signature: canonicalAlarmSignature(alarmId, alarmMsg),
           severity: 'critical',
-          category: /^Robot/i.test(component) ? 'Allarme Robot' : 'Allarme Macchina',
+          tier: 'main',
+          category: /^Robot/i.test(component) ? 'Robot' : 'Macchina',
           role: 'root',
           component,
           code: alarmId,
           title: explained.title,
           whatHappened: explained.whatHappened,
-          solution: explained.solution,
-          checks: explained.checks,
-          shortLabel: `${component}: ${alarmMsg}`
+          steps: explained.steps,
+          shortLabel: `${component}: ${alarmMsg}`,
+          extraDetail: /Robot\.Tasks\./i.test(alarmId) ? alarmMsg : ''
         };
       }
     }
 
     // 2. Task Aborted Due to Alarm (INFO level)
-    let m = firstLine.match(
-      /^Task of type ([^\s]+) and code ([^\s]+) Aborted\.\s*Due to alarm:\s*([^:]+):\s*(.+)$/i
-    );
+    let m = firstLine.match(/^Task of type ([^\s]+) and code ([^\s]+) Aborted\.\s*Due to alarm:\s*([^:]+):\s*(.+)$/i);
     if (m) {
-      const taskType = m[1];
-      const taskCode = m[2];
       const alarmCode = m[3].trim();
       const alarmDesc = m[4].trim();
       if (/stopped\+by\+software|stopped by software/i.test(alarmCode + ' ' + alarmDesc)) {
         return {
           signature: 'STATION_STOP_BY_SOFTWARE',
           severity: 'warning',
+          tier: 'minor',
           category: 'Arresto Stazioni',
           role: 'consequence',
-          component: 'Stazioni macchina',
+          component: 'Stazioni',
           code: 'StationStopAlarm',
-          title: 'Stazioni macchina fermate dal software',
-          whatHappened: `Le stazioni di processo sono state arrestate dal software ("stopped by software") in seguito a uno STOP o allarme di sistema.`,
-          solution: `Risolvere l'allarme principale scattato nello stesso istante, poi eseguire il reset delle stazioni.`,
-          checks: [`Verificare l'allarme principale collegato.`],
-          shortLabel: 'Arresto automatico stazioni da software',
+          title: 'Stazioni fermate automaticamente per sicurezza',
+          whatHappened: `Le stazioni sono state fermate dal software in seguito a un allarme.`,
+          steps: [`Risolvi prima l’allarme principale.`],
+          shortLabel: 'Stazioni fermate da software',
           extraDetail: alarmCode.split('.')[0]
         };
       }
-      const component = alarmCode.split('.')[0] || taskCode;
-      const explained = explainAlarmDetail(component, alarmCode, alarmDesc, taskType, taskCode);
+      const component = alarmCode.split('.')[0] || m[2];
+      const explained = explainAlarmDetail(component, alarmCode, alarmDesc);
       return {
         signature: canonicalAlarmSignature(alarmCode, alarmDesc),
         severity: 'critical',
-        category: /^Robot/i.test(component) ? 'Allarme Robot' : 'Allarme Macchina',
+        tier: 'main',
+        category: /^Robot/i.test(component) ? 'Robot' : 'Macchina',
         role: 'root',
         component,
         code: alarmCode,
         title: explained.title,
         whatHappened: explained.whatHappened,
-        solution: explained.solution,
-        checks: explained.checks,
-        shortLabel: `${component}: ${alarmDesc}`
+        steps: explained.steps,
+        shortLabel: `${component}: ${alarmDesc}`,
+        extraDetail: /Robot\.Tasks\./i.test(alarmCode) ? alarmDesc : ''
       };
     }
 
-    // 3. Hardware resource Modbus/Device failure (ResourcesService::StatusChanged ERROR)
-    m = firstLine.match(
-      /^Hardware resource ([^\s]+) has changed its status in Failure\.\s*Last failure code:\s*(\d+)\.\s*Last failure message:\s*'([^']*)'/i
-    );
+    // 3. Hardware resource Modbus failure (group ModbusShaker1 + ModbusShaker2 cleanly!)
+    m = firstLine.match(/^Hardware resource ([^\s]+) has changed its status in Failure\.\s*Last failure code:\s*(\d+)\.\s*Last failure message:\s*'([^']*)'/i);
     if (m) {
       const resName = m[1];
-      const code = m[2];
       const failMsg = m[3];
+      const isShakerBus = /^ModbusShaker\d*$/i.test(resName);
       return {
-        signature: `HW_RESOURCE_FAILURE|${resName}|${failMsg}`,
+        signature: isShakerBus ? 'HW_RESOURCE_MODBUS_SHAKERS' : `HW_RESOURCE_FAILURE|${resName}`,
         severity: 'critical',
-        category: 'Guasto Hardware / Modbus',
+        tier: 'main',
+        category: 'Comunicazione Hardware',
         role: 'root',
-        component: resName,
-        code: `${resName} (code ${code})`,
-        title: `Risorsa hardware ${resName} in errore (Failure)`,
-        whatHappened: `Il canale di comunicazione verso ${resName} è passato in stato di Failure ("${failMsg}", codice ${code}). Il software ha perso la comunicazione con il dispositivo.`,
-        solution:
-          `1) Verificare prima se l'evento coincide esattamente con una chiusura/riavvio del software (in quel caso è normale durante lo spegnimento dei driver). 2) Se avviene durante il funzionamento, controllare l'alimentazione 24V del dispositivo ${resName}, il cavo seriale RS485/Modbus o convertitore USB/Ethernet-Seriale e il relativo fusibile nel quadro.`,
-        checks: [
-          `Verificare alimentazione e LED di stato comunicazione sul modulo ${resName}.`,
-          `Controllare cablaggio RS485/Modbus e connettori del bus di campo.`
+        component: isShakerBus ? 'Shaker' : resName,
+        code: isShakerBus ? 'ModbusShaker' : resName,
+        title: isShakerBus
+          ? 'Comunicazione persa con gli agitatori (Modbus Shaker)'
+          : `Comunicazione persa con ${resName}`,
+        whatHappened: isShakerBus
+          ? `Il PC ha perso il collegamento Modbus con gli agitatori ("${failMsg}"). Se succede esattamente quando spegni il programma è normale; altrimenti indica un cavo o alimentazione staccata.`
+          : `Il software ha perso la comunicazione con ${resName} ("${failMsg}").`,
+        steps: [
+          `Controlla se l’orario coincide con la chiusura/riavvio di APOTECAbag (in quel caso ignorabile).`,
+          `Se succede durante il lavoro, controlla il cavo seriale/Modbus, il convertitore e l’alimentazione 24V nel quadro.`
         ],
-        shortLabel: `${resName} Failure: ${failMsg}`
+        shortLabel: `${resName}: ${failMsg}`,
+        extraDetail: resName
       };
     }
 
-    // 4. Shaker / Driver Fault (INFO in Shaking::.ctor)
+    // 4. Shaker Driver Fault — group Shaker1 & Shaker2 into ONE clean card when both fail!
     m = firstLine.match(/^(Shaker\s*\d+|.+?)\s+driver\s+fault$/i);
     if (m) {
       const unit = m[1].trim();
       const isShaker = /^shaker/i.test(unit);
       return {
-        signature: `DRIVER_FAULT|${unit.toLowerCase()}`,
+        signature: isShaker ? 'DRIVER_FAULT_SHAKERS' : `DRIVER_FAULT|${unit.toLowerCase()}`,
         severity: 'critical',
-        category: 'Guasto Hardware / Driver',
+        tier: 'main',
+        category: 'Hardware / Driver',
         role: 'root',
-        component: unit,
-        code: `${src}::${mth}`,
-        title: isShaker ? `Guasto driver agitatore (${unit})` : `Guasto driver hardware (${unit})`,
+        component: isShaker ? 'Shaker' : unit,
+        code: isShaker ? 'Shaker driver fault' : `${src}::${mth}`,
+        title: isShaker ? 'Agitatori (Shaker) in blocco: driver in fault' : `Driver in errore su ${unit}`,
         whatHappened: isShaker
-          ? `Il driver elettronico che comanda l'agitatore ${unit} è in stato di FAULT. A ogni controllo del modulo Shaking il driver risulta bloccato in errore.`
-          : `Il driver del componente hardware ${unit} segnala stato di FAULT nel modulo ${src}.`,
-        solution: isShaker
-          ? `Se sia Shaker1 sia Shaker2 sono in fault contemporaneamente, verificare subito la linea di alimentazione/sicurezza comune (Safety Area Shaker, relè sicurezze, fusibile alimentazione driver). Altrimenti aprire il quadro, leggere il LED/codice di fault sul driver di ${unit}, verificare che l'agitatore non sia bloccato meccanicamente ed eseguire un power-cycle (togliere e ridare alimentazione al driver).`
-          : `Verificare alimentazione, fusibili e LED di errore sul driver di ${unit}, rimuovere eventuali blocchi meccanici ed eseguire un reset alimentazione.`,
-        checks: [
-          `Verificare stato LED/allarme sul driver di ${unit} nel quadro elettrico.`,
-          `Controllare alimentazione 24V/potenza, fusibili e stato Safety Area Shaker.`,
-          `Controllare che il meccanismo non sia bloccato o in sovraccarico.`
-        ],
-        shortLabel: `${unit} driver fault`
+          ? `Il driver elettronico degli agitatori segnala uno stato di FAULT e non può funzionare.`
+          : `Il driver del motore/dispositivo ${unit} segnala uno stato di errore (FAULT).`,
+        steps: isShaker
+          ? [
+              `Se sono bloccati sia Shaker 1 che Shaker 2 insieme, controlla subito la linea di alimentazione comune, i fusibili e le sicurezze della Safety Area Shaker.`,
+              `Apri il quadro elettrico e guarda il LED di errore sui driver degli agitatori.`,
+              `Controlla che non siano bloccati meccanicamente e prova a togliere e ridare alimentazione (reset driver).`
+            ]
+          : [
+              `Controlla il LED di errore sul driver di ${unit} nel quadro elettrico, verifica alimentazione/fusibili e fai un reset.`
+            ],
+        shortLabel: `${unit} driver fault`,
+        extraDetail: unit
       };
     }
 
-    // 5. Previous instance already running
+    // 5. Previous instance already running (MINOR software note!)
     if (
       /A previous instance of this application is running/i.test(msg) ||
       (src === 'Catalog' && mth === 'TryBuild' && /StartUpCatalog/.test(firstLine))
     ) {
-      const isWrapper = src === 'Catalog' && /Error building plug-in/i.test(firstLine);
       return {
         signature: 'BOOTSTRAP_PREVIOUS_INSTANCE',
         severity: 'warning',
-        category: 'Avvio Applicazione',
-        role: isWrapper ? 'consequence' : 'root',
-        component: 'Loccioni.ApotecaBag',
+        tier: 'minor',
+        category: 'Software / Avvio',
+        role: src === 'Catalog' && /Error building plug-in/i.test(firstLine) ? 'consequence' : 'root',
+        component: 'APOTECAbag',
         code: 'PreviousInstance',
-        title: 'Doppio avvio bloccato: APOTECAbag era già in esecuzione',
-        whatHappened: `È stato lanciato un secondo avvio di APOTECAbag mentre un'istanza era già aperta (o ancora in fase di chiusura). Dopo 5 secondi il secondo processo si è chiuso.`,
-        solution: `Attendere sempre 10–15 secondi dopo la chiusura prima di riaprire APOTECAbag. Se il programma sembra chiuso ma non riparte, aprire Gestione Attività di Windows (Task Manager) e terminare eventuale processo residuo Loccioni.ApotecaBag.exe.`,
-        checks: [`Controllare in Task Manager eventuali istanze bloccate di Loccioni.ApotecaBag.exe.`],
-        shortLabel: 'Istanza APOTECAbag già in esecuzione'
+        title: 'Programma cliccato due volte (era già aperto)',
+        whatHappened: `Qualcuno ha provato ad aprire APOTECAbag mentre era già aperto o si stava ancora chiudendo.`,
+        steps: [`Aspetta 10-15 secondi dopo la chiusura prima di riaprirlo, oppure chiudi il processo rimasto appeso in Task Manager.`],
+        shortLabel: 'Doppio avvio applicazione'
       };
     }
 
@@ -876,18 +787,18 @@
       return {
         signature: 'BOOTSTRAP_MUTEX_ACCESS_DENIED',
         severity: 'critical',
-        category: 'Permessi Windows / Avvio',
+        tier: 'main',
+        category: 'Windows / Permessi',
         role: 'root',
-        component: 'PreviousInstance',
+        component: 'Windows',
         code: 'UnauthorizedAccessException',
-        title: 'Avvio bloccato: accesso negato al mutex di sistema (utente Windows)',
-        whatHappened: `Windows ha negato l'accesso al mutex globale dell'applicazione (UnauthorizedAccessException), tipicamente perché APOTECAbag è stato lanciato con un utente Windows diverso (es. farmacista vs Administrator) mentre esiste già una sessione/processo di un altro utente.`,
-        solution: `Chiudere eventuali sessioni Windows secondarie o terminare Loccioni.ApotecaBag.exe dall'altro utente (Task Manager → Dettagli → mostra processi di tutti gli utenti). Avviare sempre APOTECAbag con l'utente Windows standard configurato per la macchina; se persiste, riavviare il PC.`,
-        checks: [
-          `Verificare processi attivi sotto altri utenti Windows.`,
-          `Evitare di alternare esecuzione come Administrator e utente farmacista senza riavvio.`
+        title: 'Avvio bloccato da Windows (conflitto utente)',
+        whatHappened: `APOTECAbag è stato lanciato con un utente Windows diverso (es. Administrator invece di farmacista) mentre era già aperto sull’altro utente.`,
+        steps: [
+          `Chiudi l’istanza aperta nell’altro utente Windows (o riavvia il PC).`,
+          `Usa sempre lo stesso utente Windows per aprire il programma.`
         ],
-        shortLabel: 'Conflitto permessi utente Windows sul mutex globale'
+        shortLabel: 'Accesso negato all’avvio (utente Windows diverso)'
       };
     }
 
@@ -897,122 +808,115 @@
       return {
         signature: 'UI_UNHANDLED_EXCEPTION',
         severity: 'critical',
-        category: 'Eccezione Interfaccia (UI)',
+        tier: 'main',
+        category: 'Software / Schermata',
         role: 'root',
-        component: 'Interfaccia Operatore',
-        code: excM ? excM[1].split('.').pop() : 'UIFactory',
-        title: 'Errore non gestito sull’interfaccia grafica (popup operatore)',
-        whatHappened: excM
-          ? `L'interfaccia grafica ha generato un'eccezione imprevista (${excM[1].split('.').pop()}: "${excM[2].trim()}") mostrando un popup di errore all'operatore.`
-          : `L'interfaccia grafica ha catturato un errore software non gestito.`,
-        solution: `Confermare il popup e verificare se l'interfaccia risponde correttamente; in caso di schermata bloccata, chiudere e riavviare l'applicazione APOTECAbag a macchina ferma. Se il crash si ripete sempre sulla stessa schermata, salvare il report Markdown e inviarlo al supporto software Loccioni.`,
-        checks: [
-          `Controllare nel Log Completo l'azione eseguita subito prima del popup.`,
-          `Riavviare l'applicazione se l'UI resta instabile.`
+        component: 'Interfaccia',
+        code: excM ? excM[1].split('.').pop() : 'UI Error',
+        title: 'Errore improvviso sulla schermata operatore (popup di crash)',
+        whatHappened: `Il programma ha avuto un bug interno sull’interfaccia (${excM ? excM[1].split('.').pop() : 'errore non gestito'}) e ha mostrato un avviso di errore a schermo.`,
+        steps: [
+          `Se la schermata si blocca, chiudi e riapri APOTECAbag a macchina ferma.`,
+          `Se ricapita sempre sullo stesso pulsante, segnala il log all’assistenza software Loccioni.`
         ],
-        shortLabel: excM ? `UI crash: ${excM[1].split('.').pop()}` : 'Errore non gestito UI'
+        shortLabel: 'Crash interfaccia operatore'
       };
     }
 
-    // 8. CooperativeTask internal exception & forced stop
+    // 8. CooperativeTask internal exception
     m = firstLine.match(/^Task ([^\s]+) aborting by internal exception\.\s*(.+)$/i);
     if (m) {
       const taskName = m[1];
       const exc = m[2].trim();
-      const taskLabel = humanTaskName(taskName);
       return {
         signature: `TASK_INTERNAL_EXC|${taskName}|${normalizeMessageSignature(exc)}`,
         severity: 'critical',
-        category: 'Eccezione Software Task',
+        tier: 'main',
+        category: 'Software / Ciclo',
         role: 'root',
         component: taskName,
         code: exc.split(':')[0].split('.').pop() || taskName,
-        title: `Crash interno durante il task ${taskLabel}`,
-        whatHappened: `Il task di automazione ${taskName} (${taskLabel}) si è bloccato per un'eccezione software interna: "${truncate(exc, 220)}".`,
-        solution: `Eseguire un reset della procedura/macchina e ripetere il ciclo. Se l'eccezione (es. ArgumentOutOfRangeException) si ripresenta sistematicamente nello stesso passaggio, verificare i parametri di configurazione del task e segnalare lo stack trace al supporto software Loccioni.`,
-        checks: [
-          `Verificare le righe immediatamente precedenti per capire quale passo del task ha fallito.`,
-          `Eseguire reset ciclo prima di riprendere la lavorazione.`
+        title: `Errore software durante la procedura ${taskName.split('.').pop()}`,
+        whatHappened: `La procedura ${taskName.split('.').pop()} si è bloccata per un bug interno (${exc.split(':')[0].split('.').pop()}).`,
+        steps: [
+          `Fai il reset macchina e riprova la procedura.`,
+          `Se si blocca sempre nello stesso punto, manda questo report all’assistenza Loccioni.`
         ],
-        shortLabel: `${taskName}: ${truncate(exc, 80)}`
+        shortLabel: `Crash procedura ${taskName.split('.').pop()}`
       };
     }
 
     m = firstLine.match(/^Task ([^\s]+) is stopped without termination/i);
     if (m) {
-      const taskName = m[1];
       return {
-        signature: `TASK_FORCED_STOP|${taskName}`,
+        signature: `TASK_FORCED_STOP|${m[1]}`,
         severity: 'warning',
-        category: 'Arresto Forzato Task',
+        tier: 'minor',
+        category: 'Effetto secondario',
         role: 'consequence',
-        component: taskName,
-        code: taskName,
-        title: `Task ${humanTaskName(taskName)} fermato forzatamente`,
-        whatHappened: `La macchina a stati del task ${taskName} è stata forzata in arresto senza completare la terminazione normale (conseguenza dell'eccezione interna).`,
-        solution: `Conseguenza diretta dell'eccezione del task: resettare la macchina prima di rilanciare la procedura.`,
-        checks: [`Verificare l'eccezione immediatamente precedente sullo stesso task.`],
-        shortLabel: `${taskName} forzato in stop`
+        component: m[1],
+        code: m[1],
+        title: `Procedura ${m[1].split('.').pop()} fermata forzatamente`,
+        whatHappened: `La procedura è stata interrotta di colpo in seguito all’errore precedente.`,
+        steps: [`Fai il reset macchina.`],
+        shortLabel: `${m[1]} fermato`
       };
     }
 
-    // 9. Operator Login Failed
+    // 9. Login failed (MINOR)
     if (
       (src === 'LoginPopup' && mth === 'SubmitLogin' && /(WrongPassword|UserUnkown|UserUnknown)/i.test(msg)) ||
       (mth === 'UseAulosExceptionHandler' && /(WrongPassword|UserUnkown|UserUnknown)/i.test(firstLine))
     ) {
       const isWrongPwd = /WrongPassword/i.test(msg);
-      const isServerSide = mth === 'UseAulosExceptionHandler';
       return {
         signature: isWrongPwd ? 'AUTH_WRONG_PASSWORD' : 'AUTH_UNKNOWN_USER',
         severity: 'warning',
+        tier: 'minor',
         category: 'Accesso Operatore',
-        role: isServerSide ? 'consequence' : 'root',
+        role: mth === 'UseAulosExceptionHandler' ? 'consequence' : 'root',
         component: 'Login',
         code: isWrongPwd ? 'WrongPassword' : 'UserUnknown',
-        title: isWrongPwd ? 'Accesso operatore fallito: password errata' : 'Accesso operatore fallito: utente sconosciuto',
+        title: isWrongPwd ? 'Login fallito: password sbagliata' : 'Login fallito: utente inesistente',
         whatHappened: isWrongPwd
-          ? `È stata inserita una password errata nella schermata di accesso operatore.`
-          : `È stato tentato l'accesso con uno username non presente nel sistema.`,
-        solution: `Verificare maiuscole/minuscole (Caps Lock) e credenziali dell'operatore; se l'utenza non esiste, farla abilitare dall'amministratore APOTECA.`,
-        checks: [`Verificare credenziali operatore.`],
-        shortLabel: isWrongPwd ? 'Login fallito (password errata)' : 'Login fallito (utente sconosciuto)'
+          ? `È stata digitata una password errata nella schermata di accesso.`
+          : `È stato inserito un nome utente non riconosciuto.`,
+        steps: [`Controlla Maiuscole/Caps Lock e credenziali operatore.`],
+        shortLabel: isWrongPwd ? 'Password errata' : 'Utente sconosciuto'
       };
     }
 
-    // 10. WebSocket internal security connection closed
+    // 10. WebSocket close 1006 (MINOR shutdown noise)
     if (src === 'WebSocketClient' && mth === 'Ws_OnClose') {
       return {
         signature: 'WS_INTERNAL_CLOSE_1006',
         severity: 'warning',
-        category: 'Comunicazione Interna',
+        tier: 'minor',
+        category: 'Software / Chiusura',
         role: 'root',
-        component: 'WebSocketClient',
+        component: 'WebSocket',
         code: 'WS 1006',
-        title: 'Disconnessione WebSocket servizio sicurezza locale (localhost:9000)',
-        whatHappened: `La connessione WebSocket interna verso ws://localhost:9000 si è chiusa in modo anomalo (codice 1006).`,
-        solution: `Se coincide con la chiusura/riavvio di APOTECAbag non richiede alcun intervento. Se invece accade durante il lavoro normale e scollega l'operatore, verificare nei Servizi di Windows che il webservice locale sulla porta 9000 sia attivo e riavviare l'applicazione.`,
-        checks: [`Controllare se precede o segue subito una chiusura software.`],
-        shortLabel: 'Chiusura WebSocket localhost:9000 (code 1006)'
+        title: 'Connessione interna chiusa (succede al riavvio del programma)',
+        whatHappened: `Si è chiusa la connessione interna del programma sulla porta 9000. Di solito succede semplicemente quando chiudi o riavvii APOTECAbag.`,
+        steps: [`Ignorabile se coincide con un riavvio; se ti disconnette mentre lavori, riavvia il programma.`],
+        shortLabel: 'Disconnessione WebSocket interno'
       };
     }
 
-    // 11. ContentTape UI warnings
+    // 11. ContentTape UI warnings (MINOR)
     if (src === 'ContentTape' && mth === 'Configure' && /More than one message for containerId:/i.test(firstLine)) {
-      const cm = firstLine.match(/containerId:\s*([^\s.]+(?:\.[^\s.]+)*)/i);
       return {
         signature: 'UI_CONTENTTAPE_DUPLICATE_CONTAINER',
         severity: 'warning',
-        category: 'Anomalia Interfaccia (UI)',
+        tier: 'minor',
+        category: 'Software / UI',
         role: 'root',
-        component: 'ContentTape',
-        code: 'ContentTape.Configure',
-        title: 'Conflitto configurazione messaggi UI (più di 1 messaggio per pannello)',
-        whatHappened: `L'interfaccia ha rilevato più di un messaggio assegnato allo stesso contenitore UI ("Max 1 per container"). Non ha impatti meccanici.`,
-        solution: `Nessun intervento hardware richiesto. Se i banner o messaggi operatore risultano sovrapposti, riavviare l'interfaccia software a fine lotto.`,
-        checks: [`Ignorabile se l'UI visualizza correttamente i messaggi operatore.`],
-        shortLabel: 'Conflitto messaggi duplicati nei pannelli UI',
-        extraDetail: cm ? cm[1] : ''
+        component: 'Interfaccia',
+        code: 'ContentTape',
+        title: 'Avviso grafico minore sui messaggi a schermo',
+        whatHappened: `Il software ha segnalato due messaggi nello stesso riquadro grafico. Non ferma la macchina.`,
+        steps: [`Nessuna azione necessaria.`],
+        shortLabel: 'Avviso UI ContentTape'
       };
     }
 
@@ -1020,64 +924,59 @@
       return {
         signature: 'UI_OPERATOR_MESSAGE_MISSING',
         severity: 'warning',
-        category: 'Anomalia Interfaccia (UI)',
+        tier: 'minor',
+        category: 'Software / UI',
         role: 'root',
-        component: 'ContentTape',
+        component: 'Interfaccia',
         code: 'OperatorMessage',
-        title: 'Messaggio operatore già rimosso durante aggiornamento UI',
-        whatHappened: `L'UI ha provato ad aggiornare un messaggio operatore già chiuso ("Operator message doesn't exist").`,
-        solution: `Anomalia minore di sincronizzazione UI senza impatto sulla macchina: nessuna azione necessaria.`,
-        checks: [`Nessuna azione richiesta salvo blocco popup.`],
-        shortLabel: 'Messaggio operatore già rimosso'
+        title: 'Messaggio operatore già chiuso sullo schermo',
+        whatHappened: `Un popup sullo schermo era già stato chiuso prima dell’aggiornamento grafico. Non ferma la macchina.`,
+        steps: [`Nessuna azione necessaria.`],
+        shortLabel: 'Avviso UI messaggio già chiuso'
       };
     }
 
-    // 12. ServiceBroker::RemoveAll
+    // 12. ServiceBroker::RemoveAll (MINOR)
     if (src === 'ServiceBroker' && mth === 'RemoveAll' && /User with this username/i.test(msg)) {
       const um = msg.match(/username\s+'([^']+)'/i);
       return {
         signature: 'SERVICEBROKER_USER_NOT_FOUND',
         severity: 'warning',
-        category: 'Sessione / Utenti',
+        tier: 'minor',
+        category: 'Software / Chiusura',
         role: 'root',
-        component: 'ServiceBroker',
-        code: 'ServiceBroker.RemoveAll',
-        title: 'Errore chiusura sessione utente (utente non trovato nel DB locale)',
-        whatHappened: `In chiusura/logout, ServiceBroker::RemoveAll ha provato a rimuovere uno stato utente non presente nella tabella locale.`,
-        solution: `Accade tipicamente alla chiusura del programma con utenze di servizio/admin non sincronizzate nel DB locale: non blocca la produzione. Se ricorrente, verificare l'anagrafica utenti con l'amministratore.`,
-        checks: [`Verificare se coincide con la chiusura dell'applicativo.`],
-        shortLabel: 'Utente non trovato in ServiceBroker::RemoveAll',
+        component: 'Utenti',
+        code: 'ServiceBroker',
+        title: 'Avviso in chiusura sessione utente',
+        whatHappened: `Alla chiusura del programma non è stato trovato l’utente di servizio nel database locale. Non blocca la macchina.`,
+        steps: [`Nessun intervento tecnico richiesto.`],
+        shortLabel: 'Avviso chiusura utente',
         extraDetail: um ? um[1] : ''
       };
     }
 
-    // 13. Task Stop Timeout (Final::StopTasks WARN)
-    m = firstLine.match(
-      /^Task '([^']+)' of type ([^\s]+) doesn't stop in time\.(?:\s*It reports that its wait state is '([^']+)')?/i
-    );
+    // 13. Task Stop Timeout (Final::StopTasks)
+    m = firstLine.match(/^Task '([^']+)' of type ([^\s]+) doesn't stop in time\.(?:\s*It reports that its wait state is '([^']+)')?/i);
     if (m) {
-      const taskCode = m[1];
-      const fullType = m[2];
-      const shortType = fullType.split('.').pop();
+      const shortType = m[2].split('.').pop();
       const waitState = m[3] || '';
-      const isUvButton = /uv lamp button/i.test(waitState);
-
+      const isUv = /uv lamp button/i.test(waitState);
       return {
-        signature: `STOP_TIMEOUT|${taskCode}|${waitState}`,
+        signature: `STOP_TIMEOUT|${m[1]}|${waitState}`,
         severity: 'warning',
-        category: 'Timeout Arresto Task',
+        tier: 'minor',
+        category: 'Timeout',
         role: 'consequence',
         component: shortType,
-        code: taskCode,
-        title: `Task ${shortType} non si arresta in tempo`,
-        whatHappened: waitState
-          ? `Il task ${taskCode} (${shortType}) non si è arrestato entro il timeout perché è rimasto fermo in attesa di: "${waitState}"${isUvButton ? ' (pressione pulsante fisico lampada UV)' : ''}.`
-          : `Il task ${taskCode} (${shortType}) non ha risposto al comando di arresto entro il tempo limite.`,
-        solution: isUvButton
-          ? `Se questo warning compare in coppia con l'allarme di accensione 21TA11, risolvere prima il guasto sul reattore/lampada UV-C (21TA11). Altrimenti verificare che il pulsante fisico di consenso lampada UV non sia bloccato o in attesa di conferma operatore.`
-          : `Verificare quale condizione di attesa blocca il task ${shortType} (sensore, sportello o conferma operatore) ed eseguire il reset ciclo.`,
-        checks: [`Verificare eventuali allarmi scattati nello stesso istante.`],
-        shortLabel: `${shortType} bloccato in attesa (${waitState || 'timeout stop'})`
+        code: m[1],
+        title: isUv ? 'Pulizia UV ferma in attesa del pulsante lampada UV' : `Procedura ${shortType} non si ferma in tempo`,
+        whatHappened: isUv
+          ? `La pulizia UV è rimasta bloccata in attesa della pressione del pulsante UV ("${waitState}").`
+          : `La procedura ${shortType} non ha risposto al comando di arresto entro il tempo limite.`,
+        steps: isUv
+          ? [`Risolvi prima l’eventuale errore lampada UV (21TA11) oppure verifica il pulsante fisico UV.`]
+          : [`Verifica cosa sta tenendo ferma la procedura e fai reset.`],
+        shortLabel: `${shortType} fermo in attesa`
       };
     }
 
@@ -1091,85 +990,78 @@
         return {
           signature: 'STATION_STOP_BY_SOFTWARE',
           severity: 'warning',
+          tier: 'minor',
           category: 'Arresto Stazioni',
           role: 'consequence',
-          component: 'Stazioni macchina',
+          component: 'Stazioni',
           code: 'StationStopAlarm',
-          title: 'Stazioni macchina fermate dal software',
-          whatHappened: `Le stazioni di processo sono state arrestate dal software ("stopped by software") in seguito a uno STOP o allarme.`,
-          solution: `Risolvere l'allarme principale collegato e ripetere il reset delle stazioni.`,
-          checks: [`Verificare l'allarme principale scattato nello stesso istante.`],
-          shortLabel: 'Arresto automatico stazioni da software',
+          title: 'Stazioni fermate automaticamente per sicurezza',
+          whatHappened: `Le stazioni sono state fermate dal software in seguito a un allarme.`,
+          steps: [`Risolvi l’allarme principale.`],
+          shortLabel: 'Stazioni fermate da software',
           extraDetail: taskCode.split('.')[0]
         };
       }
       if (/^Motor Error$/i.test(reason)) {
-        const exp = explainAlarmDetail('PrinterRotationDrive', 'PrinterRotationDrive.Motor+Error', 'Motor Error', taskType, taskCode);
+        const exp = explainAlarmDetail('PrinterRotationDrive', 'PrinterRotationDrive.Motor+Error', 'Motor Error');
         return {
           signature: canonicalAlarmSignature('PrinterRotationDrive.Motor+Error', 'Motor Error'),
           severity: 'critical',
-          category: 'Allarme Macchina',
+          tier: 'main',
+          category: 'Macchina',
           role: 'root',
           component: 'PrinterRotationDrive',
           code: 'PrinterRotationDrive.Motor+Error',
           title: exp.title,
           whatHappened: exp.whatHappened,
-          solution: exp.solution,
-          checks: exp.checks,
-          shortLabel: 'PrinterRotationDrive: Motor Error'
+          steps: exp.steps,
+          shortLabel: 'Stampante: Motor Error'
         };
       }
       if (/^STOP BUTTON PRESSED$/i.test(reason)) {
-        const exp = explainAlarmDetail('Bench', 'Bench.STOP+BUTTON+PRESSED', 'STOP BUTTON PRESSED', taskType, taskCode);
+        const exp = explainAlarmDetail('Bench', 'Bench.STOP+BUTTON+PRESSED', 'STOP BUTTON PRESSED');
         return {
           signature: canonicalAlarmSignature('Bench.STOP+BUTTON+PRESSED', 'STOP BUTTON PRESSED'),
           severity: 'critical',
-          category: 'Allarme Macchina',
+          tier: 'main',
+          category: 'Macchina',
           role: 'root',
           component: 'Bench',
           code: 'Bench.STOP+BUTTON+PRESSED',
           title: exp.title,
           whatHappened: exp.whatHappened,
-          solution: exp.solution,
-          checks: exp.checks,
-          shortLabel: 'Bench: STOP BUTTON PRESSED'
+          steps: exp.steps,
+          shortLabel: 'STOP BUTTON PRESSED'
         };
       }
       if (/^Stop$/i.test(reason) && /Clean/i.test(taskType + taskCode)) {
         return {
           signature: 'CLEAN_STEPS_STOPPED_BY_OPERATOR',
           severity: 'warning',
-          category: 'Procedura Pulizia',
+          tier: 'minor',
+          category: 'Pulizia',
           role: 'root',
-          component: 'Clean',
-          code: 'Bench.Tasks.*Clean',
-          title: 'Fasi della procedura di pulizia interrotte/saltate (Stop)',
-          whatHappened: `Alcune fasi della procedura guidata di pulizia sono state fermate o saltate ("Aborted. Stop").`,
-          solution: `Se lo skip è stato voluto dall'operatore durante la pulizia guidata non è un guasto tecnico; altrimenti verificare perché la pulizia è stata interrotta.`,
-          checks: [`Confermare con l'operatore se le fasi di pulizia sono state saltate volontariamente.`],
-          shortLabel: 'Fasi pulizia saltate/fermate',
+          component: 'Pulizia',
+          code: 'Clean Stop',
+          title: 'Fasi di pulizia saltate o fermate manualmente',
+          whatHappened: `Alcune fasi della pulizia guidata sono state interrotte/saltate (non è un guasto se voluto dall’operatore).`,
+          steps: [`Verifica solo se lo skip era intenzionale.`],
+          shortLabel: 'Fasi pulizia saltate',
           extraDetail: taskType
         };
       }
-
-      const isAlarmTask = taskType.toLowerCase() === 'alarm';
-      const isTimeout = /time\s*out/i.test(reason);
       return {
         signature: `TASK_ABORT|${taskCode}|${reason.toLowerCase()}`,
-        severity: isAlarmTask ? 'warning' : 'critical',
-        category: 'Abort / Timeout Task',
-        role: isAlarmTask || isTimeout ? 'consequence' : 'root',
+        severity: taskType.toLowerCase() === 'alarm' ? 'warning' : 'critical',
+        tier: taskType.toLowerCase() === 'alarm' || /time\s*out/i.test(reason) ? 'minor' : 'main',
+        category: 'Ciclo',
+        role: taskType.toLowerCase() === 'alarm' || /time\s*out/i.test(reason) ? 'consequence' : 'root',
         component: taskCode,
         code: taskCode,
-        title: isAlarmTask
-          ? `Timeout procedura di gestione allarme (${taskCode})`
-          : `Task ${taskType} (${taskCode}) interrotto`,
-        whatHappened: isAlarmTask
-          ? `Il task di gestione allarme (${taskCode}) è andato in timeout ("${reason || 'Time out elapsed'}") perché il blocco precedente non è stato risolto in tempo.`
-          : `Il task ${taskType} (${taskCode}) è stato interrotto: "${reason || 'motivo non specificato'}".`,
-        solution: `Risolvere l'allarme o il guasto hardware immediatamente precedente sullo stesso thread (${entry.thread}), quindi eseguire un reset ciclo.`,
-        checks: [`Verificare le righe precedenti nel Log Completo sul thread ${entry.thread}.`],
-        shortLabel: `${taskCode} Aborted (${reason || 'timeout'})`
+        title: `Procedura ${taskType} interrotta`,
+        whatHappened: `La procedura ${taskCode} si è fermata (${reason || 'timeout'}).`,
+        steps: [`Controlla l’errore immediatamente precedente e fai un reset ciclo.`],
+        shortLabel: `${taskCode} interrotto`
       };
     }
 
@@ -1178,15 +1070,15 @@
       return {
         signature: `TIMEOUT_ELAPSED|${src}|${mth}`,
         severity: 'warning',
-        category: 'Timeout Operativo',
+        tier: 'minor',
+        category: 'Timeout',
         role: 'consequence',
-        component: src || 'StateMachine',
+        component: src || 'Sistema',
         code: `${src}::${mth}`,
-        title: `Timeout scaduto in ${src}`,
-        whatHappened: `La macchina a stati (${src} → ${mth}) ha superato il tempo massimo di attesa ("Time out elapsed").`,
-        solution: `Individuare quale task o dispositivo non ha risposto nello stesso istante (vedi allarme principale correlato) e risolverne il blocco.`,
-        checks: [`Controllare l'allarme principale collegato sullo stesso thread.`],
-        shortLabel: `Timeout macchina a stati (${src})`
+        title: 'Tempo massimo scaduto (timeout)',
+        whatHappened: `La macchina ha aspettato troppo a lungo una risposta senza riceverla.`,
+        steps: [`Guarda l’allarme principale collegato qui sopra.`],
+        shortLabel: 'Timeout operativo'
       };
     }
 
@@ -1197,19 +1089,18 @@
 
     // 17. Explicit WARN catch-all
     if (level === 'WARN') {
-      const normalized = normalizeMessageSignature(firstLine);
       return {
-        signature: `WARN|${src}|${mth}|${normalized}`,
+        signature: `WARN|${src}|${mth}|${normalizeMessageSignature(firstLine)}`,
         severity: 'warning',
-        category: 'Avviso / Warning',
+        tier: 'minor',
+        category: 'Avviso',
         role: 'root',
         component: src || 'Sistema',
         code: mth && mth !== '-' ? `${src}::${mth}` : src,
-        title: `Avviso in ${src || 'sistema'}${mth && mth !== '-' ? ` (${mth})` : ''}`,
-        whatHappened: `Il modulo ${src || 'applicativo'} ha registrato un avviso: "${truncate(firstLine, 220)}".`,
-        solution: `Verificare nel Log Completo le righe circostanti per capire se l'avviso è isolato oppure anticipa un blocco macchina o una disconnessione.`,
-        checks: [`Ispezionare il contesto del log intorno a questo avviso.`],
-        shortLabel: truncate(firstLine, 90)
+        title: `Avviso in ${src || 'sistema'}`,
+        whatHappened: truncate(firstLine, 200),
+        steps: [`Controlla le righe del log intorno a questo avviso solo se hai notato blocchi.`],
+        shortLabel: truncate(firstLine, 85)
       };
     }
 
@@ -1240,68 +1131,49 @@
     const excName = excMatch ? excMatch[1].split('.').pop() : null;
     const excDetail = excMatch && excMatch[2] ? excMatch[2].trim() : firstLine;
 
-    let category = isFatal ? 'Errore Fatale' : fromInfo ? 'Anomalia Operativa' : 'Errore Applicativo';
-    let title = excName
-      ? `${excName} in ${src}`
-      : `${isFatal ? 'Errore fatale' : 'Errore'} in ${src}${mth && mth !== '-' ? ` (${mth})` : ''}`;
-    let whatHappened = '';
-    let solution = '';
-    let checks = [];
+    let category = isFatal ? 'Errore Fatale' : 'Errore Software';
+    let title = `Errore in ${src}`;
+    let whatHappened = `Il modulo ${src} ha registrato un errore: "${truncate(excDetail, 180)}".`;
+    let steps = [
+      `Apri i dettagli del log qui sotto per vedere cosa stava facendo la macchina in quel momento.`,
+      `Fai un reset ciclo; se ricapita spesso, invia il report all’assistenza.`
+    ];
 
-    if (/SqlException|SQLite|PostgreSQL|MySql|database|deadlock|connection pool|EF Core/i.test(combined)) {
-      category = 'Errore Database';
-      title = `Errore di connessione o query database (${src})`;
-      whatHappened = `Il modulo ${src} non è riuscito a leggere/scrivere sul database: "${truncate(excDetail, 220)}".`;
-      solution = `Verificare che il servizio SQL Server / Database sia avviato e raggiungibile in rete, controllare lo spazio disco del server DB e ripetere l'operazione dopo il ripristino della connessione.`;
-      checks = [`Verificare stato servizio DB e rete.`, `Controllare spazio disco sul server database.`];
+    if (/SqlException|SQLite|PostgreSQL|MySql|database|deadlock/i.test(combined)) {
+      category = 'Database';
+      title = `Errore database (${src})`;
+      whatHappened = `Il programma non è riuscito a salvare o leggere dati dal database.`;
+      steps = [`Verifica che il server database sia acceso e raggiungibile in rete.`, `Controlla lo spazio su disco.`];
     } else if (/OutOfMemory/i.test(combined)) {
-      category = 'Memoria Esaurita';
-      title = `Esaurimento memoria RAM (OutOfMemory) in ${src}`;
-      whatHappened = `Il processo applicativo (x86 32-bit) ha esaurito la memoria disponibile ("${truncate(excDetail, 200)}").`;
-      solution = `Salvare/concludere il lotto corrente, chiudere completamente APOTECAbag e riavviare l'applicazione (o il PC) per liberare la RAM. Se accade spesso, inviare i log al supporto software per verificare possibili memory leak.`;
-      checks = [`Pianificare un riavvio controllato del software.`];
-    } else if (/SocketException|HttpRequestException|SerialPort|Modbus|OPC|PLC|COM\d+|timeout|unreachable|disconnected|refused/i.test(combined)) {
-      category = 'Errore Comunicazione';
-      title = `Errore comunicazione dispositivo / rete (${src})`;
-      whatHappened = `Problema di comunicazione (timeout o caduta collegamento) nel modulo ${src}: "${truncate(excDetail, 220)}".`;
-      solution = `Controllare cavo di rete/seriale, alimentazione del dispositivo o PLC collegato, eventuale switch/convertitore COM-USB e verificare che porta COM o indirizzo IP siano raggiungibili prima di riavviare il servizio.`;
-      checks = [`Verificare cavi, alimentazione e porta COM/IP del dispositivo.`];
-    } else if (/IOException|UnauthorizedAccess|FileNotFound|DirectoryNotFound|disk full|sharing violation/i.test(combined)) {
-      category = 'Errore File / Disco';
-      title = `Errore accesso file o disco (${src})`;
-      whatHappened = `Il software non è riuscito ad accedere a un file o percorso di sistema (${src}): "${truncate(excDetail, 220)}".`;
-      solution = `Controllare spazio libero su disco, permessi dell'utente Windows in uso e verificare che nessun altro programma o antivirus stia bloccando il file.`;
-      checks = [`Verificare spazio disco e permessi cartella.`];
-    } else if (/NullReference|ArgumentNull|ArgumentOutOfRange|InvalidOperation|IndexOutOfRange|KeyNotFound|FormatException/i.test(combined)) {
-      category = 'Eccezione Software';
-      title = `Eccezione software ${excName || ''} in ${src}`.trim();
-      whatHappened = `Errore interno nel codice del modulo ${src}${mth && mth !== '-' ? ` (${mth})` : ''}: "${truncate(excDetail, 220)}".`;
-      solution = `Verificare le righe precedenti nel log per individuare l'operazione che ha innescato l'eccezione, eseguire un reset ciclo (o riavvio software se bloccato) e allegare il report al ticket di assistenza software.`;
-      checks = [`Controllare il contesto subito prima dell'eccezione.`];
-    } else {
-      whatHappened = `Il modulo ${src}${mth && mth !== '-' ? ` (${mth})` : ''} ha segnalato un'anomalia: "${truncate(excDetail, 240)}".`;
-      solution = `Aprire le righe di contesto nel Log Completo per verificare l'operazione in corso; se l'anomalia si ripete in modo ciclico, verificare il componente associato sullo schema elettrico o riavviare il ciclo.`;
-      checks = [`Ispezionare il contesto del log prima e dopo la riga.`];
+      category = 'Memoria PC';
+      title = `Memoria RAM del PC esaurita`;
+      whatHappened = `APOTECAbag ha finito la memoria disponibile.`;
+      steps = [`Concludi il lotto, chiudi APOTECAbag e riavvia il programma (o il PC).`];
+    } else if (/SocketException|HttpRequestException|SerialPort|Modbus|OPC|PLC|COM\d+|timeout|unreachable|disconnected/i.test(combined)) {
+      category = 'Comunicazione';
+      title = `Comunicazione persa con un dispositivo (${src})`;
+      whatHappened = `Un dispositivo o il PLC non ha risposto nei tempi previsti ("${truncate(excDetail, 160)}").`;
+      steps = [`Controlla cavo di rete/seriale e alimentazione del dispositivo collegato.`, `Verifica la porta COM o l’IP configurato.`];
     }
 
     const sigBase = excName ? `${excName}|${normalizeMessageSignature(excDetail)}` : normalizeMessageSignature(firstLine);
     return {
       signature: `ERR|${entry.level}|${src}|${mth}|${sigBase}`,
       severity: isFatal ? 'fatal' : 'critical',
+      tier: fromInfo && src === 'WaitForCooperativeTasks' ? 'minor' : 'main',
       category,
       role: 'root',
       component: src,
-      code: excName || (mth && mth !== '-' ? `${src}::${mth}` : src),
+      code: excName || src,
       title,
       whatHappened,
-      solution,
-      checks,
-      shortLabel: truncate(firstLine, 95)
+      steps,
+      shortLabel: truncate(firstLine, 85)
     };
   }
 
   // ===========================================================================
-  // MAIN ANALYSIS ORCHESTRATOR
+  // 3. MAIN ORCHESTRATOR
   // ===========================================================================
 
   function analyzeLogs(parsedFiles) {
@@ -1322,14 +1194,10 @@
       if (a.utcMs !== b.utcMs) return a.utcMs - b.utcMs;
       return a.globalIndex - b.globalIndex;
     });
-    for (let i = 0; i < allEntries.length; i++) {
-      allEntries[i].globalIndex = i;
-    }
+    for (let i = 0; i < allEntries.length; i++) allEntries[i].globalIndex = i;
 
-    // Pass 1: Extract Dosing Fails & Production metrics
     const dosingReport = extractDosingReport(allEntries);
 
-    // Pass 2: Extract Technical Fails & Routine counts
     const incidentMap = new Map();
     const anomalyOccurrences = [];
     const routineCounts = new Map();
@@ -1337,9 +1205,7 @@
 
     for (let i = 0; i < allEntries.length; i++) {
       const entry = allEntries[i];
-      if (entry.source === 'Logger' && entry.method === 'LogFolder') {
-        appStartupsCount++;
-      }
+      if (entry.source === 'Logger' && entry.method === 'LogFolder') appStartupsCount++;
 
       const info = classifyTechnicalEntry(entry);
       if (!info) {
@@ -1360,14 +1226,15 @@
           id: 'inc-' + (incidentMap.size + 1),
           signature: info.signature,
           severity: info.severity,
+          tier: info.tier || 'main',
           category: info.category,
           role: info.role,
           component: info.component,
           code: info.code,
           title: info.title,
           whatHappened: info.whatHappened,
-          solution: info.solution || '',
-          checks: info.checks || [],
+          steps: info.steps || [],
+          solution: (info.steps || []).join(' '),
           shortLabel: info.shortLabel,
           count: 0,
           files: new Set(),
@@ -1385,21 +1252,22 @@
         };
         incidentMap.set(info.signature, inc);
       } else {
-        if (info.role === 'root' && inc.role === 'consequence') {
-          inc.role = 'root';
-        }
-        if (
-          info.signature === 'UI_UNHANDLED_EXCEPTION' &&
-          entry.message.includes('Exception ') &&
-          !inc.whatHappened.includes('Exception')
-        ) {
+        if (info.role === 'root' && inc.role === 'consequence') inc.role = 'root';
+        if (info.signature === 'UI_UNHANDLED_EXCEPTION' && entry.message.includes('Exception ')) {
           inc.whatHappened = info.whatHappened;
           inc.code = info.code;
         }
       }
 
+      // Deduplicate same-moment echoes (including paired Shaker1+Shaker2 within 2.5s!)
+      const burstWindow =
+        info.signature === 'DRIVER_FAULT_SHAKERS' || info.signature === 'HW_RESOURCE_MODBUS_SHAKERS'
+          ? 2500
+          : 500;
       const isDuplicateBurst =
         (info.signature.startsWith('ALARM_CANON|') ||
+          info.signature === 'DRIVER_FAULT_SHAKERS' ||
+          info.signature === 'HW_RESOURCE_MODBUS_SHAKERS' ||
           info.signature === 'BOOTSTRAP_PREVIOUS_INSTANCE' ||
           info.signature === 'BOOTSTRAP_MUTEX_ACCESS_DENIED' ||
           info.signature === 'UI_UNHANDLED_EXCEPTION' ||
@@ -1409,7 +1277,7 @@
         inc.count > 0 &&
         entry.utcMs !== null &&
         inc.lastEntry.utcMs !== null &&
-        Math.abs(entry.utcMs - inc.lastEntry.utcMs) <= 500;
+        Math.abs(entry.utcMs - inc.lastEntry.utcMs) <= burstWindow;
 
       if (info.extraDetail) inc.extraDetails.add(info.extraDetail);
       inc.files.add(entry.fileName);
@@ -1419,9 +1287,7 @@
 
       if (!isDuplicateBurst) {
         inc.count++;
-        if (inc.sampleEntries.length < 5) {
-          inc.sampleEntries.push(entry);
-        }
+        if (inc.sampleEntries.length < 4) inc.sampleEntries.push(entry);
 
         if (entry.localMs !== null) {
           const lc = global.ApotecaParser.formatClockFromMs(entry.localMs);
@@ -1464,17 +1330,23 @@
     const allIncidents = Array.from(incidentMap.values());
 
     for (const inc of allIncidents) {
-      if (inc.extraDetails.size > 0) {
-        const list = Array.from(inc.extraDetails);
-        if (inc.signature === 'SERVICEBROKER_USER_NOT_FOUND') {
-          inc.whatHappened = `Alla chiusura/logout dell'applicazione (ServiceBroker::RemoveAll), il software ha tentato di rimuovere utenti non presenti nel database locale: ${list.map((u) => `'${u}'`).join(', ')}.`;
-        } else if (inc.signature === 'UI_CONTENTTAPE_DUPLICATE_CONTAINER') {
-          inc.whatHappened += ` Contenitori interessati (${list.length}): ${list.slice(0, 5).join(', ')}${list.length > 5 ? ` e altri ${list.length - 5}` : ''}.`;
-        } else if (inc.signature === 'STATION_STOP_BY_SOFTWARE') {
-          inc.whatHappened = `Stazioni arrestate automaticamente dal software (${list.length}): ${list.join(', ')}. È una reazione di protezione causata da uno STOP o allarme di sistema.`;
-        } else if (inc.signature === 'CLEAN_STEPS_STOPPED_BY_OPERATOR') {
-          inc.whatHappened = `Sono state fermate o saltate ${list.length} fasi della procedura di pulizia ("Aborted. Stop"): ${list.join(', ')}.`;
+      const extras = Array.from(inc.extraDetails);
+      if (inc.signature === 'DRIVER_FAULT_SHAKERS' && extras.length > 0) {
+        if (extras.length > 1) {
+          inc.title = `Entrambi gli agitatori (${extras.join(' e ')}) in blocco`;
+          inc.whatHappened = `I driver di ${extras.join(' e ')} sono entrambi in stato di FAULT. Quando si bloccano tutti e due insieme, di solito manca l’alimentazione comune o è intervenuta la sicurezza della zona Shaker.`;
+        } else {
+          inc.title = `Agitatore ${extras[0]} in blocco (driver in fault)`;
+          inc.whatHappened = `Il driver dell’agitatore ${extras[0]} è in stato di FAULT e non riesce ad avviarsi.`;
         }
+      } else if (inc.signature === 'HW_RESOURCE_MODBUS_SHAKERS' && extras.length > 0) {
+        inc.title = `Comunicazione Modbus persa con ${extras.join(' e ')}`;
+      } else if (inc.signature === 'ALARM_CANON|ROBOT_NOT_READY_GROUP' && extras.length > 0) {
+        inc.whatHappened = `Il robot si è bloccato più volte segnalando: ${extras.join(' / ')}. Capita quando il controller robot non riesce a completare o far ripartire una missione dopo un errore o uno STOP.`;
+      } else if (inc.signature === 'CLEAN_STEPS_STOPPED_BY_OPERATOR' && extras.length > 0) {
+        inc.whatHappened = `Saltate o fermate ${extras.length} fasi della pulizia guidata (${extras.slice(0, 4).join(', ')}${extras.length > 4 ? '…' : ''}).`;
+      } else if (inc.signature === 'STATION_STOP_BY_SOFTWARE' && extras.length > 0) {
+        inc.whatHappened = `Fermate automaticamente ${extras.length} stazioni (${extras.slice(0, 4).join(', ')}${extras.length > 4 ? '…' : ''}) per sicurezza.`;
       }
 
       inc.filesList = Array.from(inc.files);
@@ -1501,29 +1373,16 @@
           : formatCadenceIT(inc.count, inc.spanMs);
       inc.isLoop = inc.count >= 10 && inc.activeSpanMs >= 30000;
 
-      if (
-        inc.sampleEntries.length > 0 &&
-        inc.sampleEntries[inc.sampleEntries.length - 1] !== inc.lastEntry
-      ) {
-        inc.sampleEntries.push(inc.lastEntry);
-      }
-
       if (inc.isLoop) {
-        const epNote =
-          inc.episodes.length > 1
-            ? ` distribuito su ${inc.episodes.length} episodi/sessioni`
-            : '';
-        inc.loopNote = `Il problema si è ripetuto in loop ${inc.count.toLocaleString('it-IT')} volte (${inc.cadenceLabel}) per ${inc.durationLabel} di blocco effettivo${epNote}.`;
+        inc.loopNote = `Si è ripetuto in loop ${inc.count.toLocaleString('it-IT')} volte (${inc.cadenceLabel}) per ${inc.durationLabel}.`;
       } else if (inc.count > 1) {
-        const epNote =
-          inc.episodes.length > 1 ? ` in ${inc.episodes.length} episodi distinti` : '';
-        inc.loopNote = `Verificatosi ${inc.count.toLocaleString('it-IT')} volte${epNote}.`;
+        inc.loopNote = `Successo ${inc.count.toLocaleString('it-IT')} volte.`;
       } else {
         inc.loopNote = '';
       }
     }
 
-    // Correlate cascading technical consequences to root technical incidents
+    // Correlate cascading consequences to root technical incidents
     const rootIncidents = allIncidents.filter((i) => i.role === 'root');
     const consequenceIncidents = allIncidents.filter((i) => i.role === 'consequence');
 
@@ -1536,13 +1395,10 @@
 
         if (
           cons.signature.startsWith('CASCADE_BENCH_ALARM|') &&
-          root.code &&
-          cons.firstEntry.message.includes(root.code)
+          ((root.code && cons.firstEntry.message.includes(root.code)) ||
+            (root.signature === 'ALARM_CANON|ROBOT_NOT_READY_GROUP' &&
+              /Robot\.Tasks\.(RobotExecuteMission|RobotResetError)/i.test(cons.firstEntry.message)))
         ) {
-          if (root.code.includes('ALARM+ROBOT+IN+ERROR')) {
-            const rootMsgPart = root.shortLabel.split(': ').slice(1).join(': ');
-            if (rootMsgPart && !cons.firstEntry.message.includes(rootMsgPart)) continue;
-          }
           bestParent = root;
           bestScore = 999;
           break;
@@ -1592,11 +1448,15 @@
 
     allIncidents.sort(sortIncidents);
     const primaryIncidents = allIncidents.filter((i) => !i.parentId);
+    // Split into Main Hardware/Machine Fails vs Minor Software Notes!
+    const mainTechnicalIncidents = primaryIncidents.filter((i) => i.tier === 'main');
+    const minorTechnicalIncidents = primaryIncidents.filter((i) => i.tier !== 'main');
+
     for (const p of primaryIncidents) {
       p.correlatedChildren.sort((a, b) => (a.firstEntry.lineNo || 0) - (b.firstEntry.lineNo || 0));
     }
 
-    // Hourly histogram (include both technical anomalies and dosing fails)
+    // Hourly histogram
     const hourlyLocalTotals = new Map();
     const hourlyUtcTotals = new Map();
     const addHour = (map, key, isCrit) => {
@@ -1635,9 +1495,9 @@
       }
     }
 
-    // Unified timeline episodes (both dosing fails and primary technical episodes)
+    // Timeline: only Dosing Fails + Main Technical Incidents (no noise!)
     const timelineEpisodes = [];
-    for (const inc of primaryIncidents) {
+    for (const inc of mainTechnicalIncidents) {
       for (const ep of inc.episodes) {
         timelineEpisodes.push({
           kind: 'technical',
@@ -1680,12 +1540,11 @@
       })
       .sort((a, b) => b.count - a.count);
 
-    const executiveSummary = buildExecutiveSummary(
+    const executiveSummary = buildPlainSummary(
       parsedFiles,
-      primaryIncidents,
-      allIncidents,
+      mainTechnicalIncidents,
+      minorTechnicalIncidents,
       dosingReport,
-      allEntries,
       firstDated,
       lastDated,
       appStartupsCount
@@ -1699,6 +1558,8 @@
       dosingReport,
       allIncidents,
       primaryIncidents,
+      mainTechnicalIncidents,
+      minorTechnicalIncidents,
       timelineEpisodes,
       hourlyLocalTotals,
       hourlyUtcTotals,
@@ -1710,7 +1571,9 @@
         totalEntries: allEntries.length,
         dosingFailCount: dosingReport.failCount,
         dosingCompletedCount: dosingReport.completedCount,
-        primaryIncidentCount: primaryIncidents.length,
+        mainTechnicalCount: mainTechnicalIncidents.length,
+        minorTechnicalCount: minorTechnicalIncidents.length,
+        primaryIncidentCount: mainTechnicalIncidents.length,
         allIncidentCount: allIncidents.length,
         totalAnomalies: anomalyOccurrences.length + dosingReport.failCount,
         appStartupsCount,
@@ -1722,81 +1585,90 @@
     };
   }
 
-  function buildExecutiveSummary(
+  function buildPlainSummary(
     parsedFiles,
-    primaryIncidents,
-    allIncidents,
+    mainTech,
+    minorTech,
     dosingReport,
-    allEntries,
     firstDated,
     lastDated,
     appStartupsCount
   ) {
-    const fileLabel =
-      parsedFiles.length === 1
-        ? `Nel file ${parsedFiles[0].fileName}`
-        : `Nei ${parsedFiles.length} file analizzati`;
-
-    let periodText = '';
+    let whenLine = '';
     if (firstDated && lastDated) {
       const f = global.ApotecaParser.formatClockFromMs(firstDated.localMs);
       const l = global.ApotecaParser.formatClockFromMs(lastDated.localMs);
-      const span = formatDurationIT(lastDated.utcMs - firstDated.utcMs);
-      if (f.date === l.date) {
-        periodText = ` del ${f.dateIT} (dalle ${f.timeShort} alle ${l.timeShort} ora locale, copertura ${span})`;
-      } else {
-        periodText = ` dal ${f.dateIT} ${f.timeShort} al ${l.dateIT} ${l.timeShort} (copertura ${span})`;
-      }
+      whenLine =
+        f.date === l.date
+          ? `Giorno ${f.dateIT}, dalle ${f.timeShort} alle ${l.timeShort}`
+          : `Dal ${f.dateIT} (${f.timeShort}) al ${l.dateIT} (${l.timeShort})`;
     }
 
-    if (primaryIncidents.length === 0 && dosingReport.failCount === 0) {
+    if (mainTech.length === 0 && dosingReport.failCount === 0) {
       return {
         status: 'healthy',
-        headline: 'Nessun fail di dosaggio o guasto tecnico rilevato.',
-        body: `${fileLabel}${periodText} sono state analizzate ${allEntries.length.toLocaleString('it-IT')} voci senza rilevare scarti di dosaggio, allarmi macchina o eccezioni.`
+        headline: 'Tutto regolare: nessun guasto macchina o errore di dosaggio.',
+        whenLine,
+        bullets: [
+          dosingReport.completedCount > 0
+            ? `Dosaggi: ${dosingReport.completedCount} sacche completate correttamente, 0 scarti.`
+            : 'Nessun allarme macchina, nessun blocco robot e nessuno scarto trovato nei log.'
+        ],
+        body: 'Nessun problema rilevato.'
       };
     }
 
-    const criticalTech = primaryIncidents.filter(
-      (i) => i.severity === 'fatal' || i.severity === 'critical'
-    ).length;
+    const bullets = [];
+
+    // 1. Dosing bullet first!
+    if (dosingReport.failCount > 0) {
+      const drugs = Array.from(
+        new Set(dosingReport.fails.map((f) => f.lot?.drugName).filter(Boolean))
+      );
+      bullets.push(
+        `Dosaggio: ${dosingReport.failCount} ${dosingReport.failCount === 1 ? 'preparazione scartata' : 'preparazioni scartate'}` +
+          (dosingReport.completedCount > 0 ? ` (su ${dosingReport.totalAttempts} totali)` : '') +
+          (drugs.length > 0 ? ` — ${drugs.slice(0, 2).join(', ')}.` : '.')
+      );
+    } else if (dosingReport.completedCount > 0) {
+      bullets.push(`Dosaggio: ${dosingReport.completedCount} sacche completate OK, nessuno scarto.`);
+    }
+
+    // 2. Top main technical problems (max 4 super-clear bullets)
+    mainTech.slice(0, 4).forEach((inc) => {
+      const f = global.ApotecaParser.formatClockFromMs(inc.firstEntry.localMs);
+      const l = global.ApotecaParser.formatClockFromMs(inc.lastEntry.localMs);
+      const timeTxt = inc.count > 1 ? `dalle ${f.timeShort} alle ${l.timeShort} (${inc.count.toLocaleString('it-IT')} volte)` : `alle ${f.timeShort}`;
+      bullets.push(`${inc.title} — ${timeTxt}.`);
+    });
+
+    if (mainTech.length > 4) {
+      const rem = mainTech.length - 4;
+      bullets.push(
+        rem === 1
+          ? `Più 1 altro problema tecnico elencato qui sotto.`
+          : `Più altri ${rem} problemi tecnici elencati qui sotto.`
+      );
+    }
+
+    if (appStartupsCount > 2) {
+      bullets.push(`Nota: il programma è stato chiuso/riavviato ${appStartupsCount} volte in questo periodo.`);
+    }
 
     const headlineParts = [];
     if (dosingReport.failCount > 0) {
-      headlineParts.push(
-        `${dosingReport.failCount} ${dosingReport.failCount === 1 ? 'fail di dosaggio' : 'fail di dosaggio'}`
-      );
+      headlineParts.push(`${dosingReport.failCount} fail di dosaggio`);
     }
-    if (criticalTech > 0) {
-      headlineParts.push(
-        `${criticalTech} ${criticalTech === 1 ? 'fail tecnico critico' : 'fail tecnici critici'}`
-      );
-    } else if (primaryIncidents.length > 0) {
-      headlineParts.push(`${primaryIncidents.length} avvisi tecnici`);
-    }
-
-    const headline = `Rilevati ${headlineParts.join(' e ')}.`;
-
-    let body = `${fileLabel}${periodText} sono state analizzate ${allEntries.length.toLocaleString('it-IT')} voci di log.`;
-    if (dosingReport.totalAttempts > 0) {
-      body += ` Dosaggi: ${dosingReport.completedCount} OK e ${dosingReport.failCount} scarti/fail.`;
-    }
-    if (primaryIncidents.length > 0) {
-      const topDescriptions = primaryIncidents.slice(0, 3).map((inc) => {
-        const countPart = inc.count > 1 ? `${inc.count.toLocaleString('it-IT')}×` : '1×';
-        return `${inc.title} (${countPart})`;
-      });
-      const extra = primaryIncidents.length - topDescriptions.length;
-      body += ` Principali fail tecnici: ${topDescriptions.join('; ')}${extra > 0 ? ` e altri ${extra}` : ''}.`;
-    }
-    if (appStartupsCount > 2) {
-      body += ` Rilevati anche ${appStartupsCount} avvii/riavvii del processo.`;
+    if (mainTech.length > 0) {
+      headlineParts.push(`${mainTech.length} ${mainTech.length === 1 ? 'problema tecnico' : 'problemi tecnici'}`);
     }
 
     return {
-      status: dosingReport.failCount > 0 || criticalTech > 0 ? 'critical' : 'warning',
-      headline,
-      body
+      status: 'critical',
+      headline: `In breve: trovati ${headlineParts.join(' e ')}.`,
+      whenLine,
+      bullets,
+      body: bullets.join(' ')
     };
   }
 

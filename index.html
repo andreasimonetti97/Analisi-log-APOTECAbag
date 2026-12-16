@@ -144,24 +144,27 @@
         <div class="progress-track"><div class="progress-fill" id="schematic-progress-fill" style="width:0%"></div></div>
       </div>
 
-      <!-- Executive Summary Banner -->
+      <!-- Executive Summary Banner ("In parole povere") -->
       <article class="summary-banner" id="summary-banner" data-status="critical">
         <div class="summary-main">
-          <div class="summary-kicker">Riepilogo Diagnostico</div>
+          <div class="summary-top-row">
+            <span class="summary-kicker">In parole povere, ecco cos'è successo</span>
+            <span class="summary-when mono" id="summary-when">—</span>
+          </div>
           <h2 class="summary-headline" id="summary-headline">—</h2>
-          <p class="summary-body" id="summary-body">—</p>
+          <ul class="summary-bullets" id="summary-bullets"></ul>
         </div>
         <div class="summary-metrics" id="summary-metrics">
-          <div class="metric">
-            <span class="metric-label">Periodo coperto</span>
-            <span class="metric-value mono" id="metric-period">—</span>
-          </div>
           <div class="metric">
             <span class="metric-label">Fail di Dosaggio</span>
             <span class="metric-value" id="metric-dosing-fails">0</span>
           </div>
           <div class="metric">
-            <span class="metric-label">Fail Tecnici principali</span>
+            <span class="metric-label">Dosaggi OK</span>
+            <span class="metric-value" id="metric-dosing-ok">0</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Problemi Tecnici</span>
             <span class="metric-value" id="metric-primary">0</span>
           </div>
           <div class="metric">
@@ -200,23 +203,12 @@
         <div class="filters" id="technical-filters">
           <div class="search-wrap">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="search" id="search-input" placeholder="Cerca codice o messaggio…" aria-label="Cerca nei fail tecnici" />
+            <input type="search" id="search-input" placeholder="Cerca problema o sigla…" aria-label="Cerca nei fail tecnici" />
           </div>
-
-          <select id="severity-filter" aria-label="Filtra per gravità">
-            <option value="all">Tutte le gravità</option>
-            <option value="critical">Solo critici / allarmi / fault</option>
-            <option value="warning">Solo warning / avvisi</option>
-          </select>
 
           <select id="file-filter" aria-label="Filtra per file" hidden>
             <option value="all">Tutti i file</option>
           </select>
-
-          <label class="checkbox-inline" title="Separa gli effetti a cascata in schede indipendenti">
-            <input type="checkbox" id="toggle-flat-cascades" />
-            <span>Effetti separati</span>
-          </label>
         </div>
       </div>
 
@@ -230,22 +222,30 @@
       <section class="view-panel" id="view-technical">
         <div class="schematic-cta-bar" id="schematic-cta-bar">
           <div class="schematic-cta-copy">
-            <strong>Vuoi vedere foglio, fusibile e Distinta Base per ogni fail tecnico?</strong>
-            <span>Carica lo schema elettrico <code>.pdf</code> della tua revisione macchina (es. <code>_21ABF01</code>, <code>_25ABF01</code>, <code>_25ABF02</code>): viene letto solo nel tuo browser.</span>
+            <strong>Hai lo schema elettrico PDF della macchina?</strong>
+            <span>Caricalo qui in locale per vedere subito il foglio esatto (es. <code>=Z2+P20/4</code>) e aprirlo dentro la pagina.</span>
           </div>
           <button type="button" class="btn btn-secondary btn-sm" id="btn-cta-schematic">Carica schema PDF</button>
         </div>
 
         <div class="incidents-list" id="incidents-list"></div>
 
+        <details class="minor-disclosure" id="minor-disclosure" hidden>
+          <summary class="routine-summary">
+            <span>Note secondarie / eventi software minori (non bloccano la macchina)</span>
+            <span class="routine-count" id="minor-total-count"></span>
+          </summary>
+          <div class="minor-list" id="minor-list"></div>
+        </details>
+
         <details class="routine-disclosure" id="routine-disclosure" hidden>
           <summary class="routine-summary">
-            <span>Attività di background normali rilevate nel log</span>
+            <span>Attività di background normali (nessun errore)</span>
             <span class="routine-count" id="routine-total-count"></span>
           </summary>
           <div class="routine-body">
             <p class="routine-desc">
-              Righe di funzionamento ordinario (polling dispositivi, pulizia storico DB, telemetria stazioni, messaggi di avvio/chiusura) correttamente escluse dai guasti.
+              Righe di funzionamento ordinario correttamente escluse dai guasti.
             </p>
             <div class="routine-grid" id="routine-grid"></div>
           </div>

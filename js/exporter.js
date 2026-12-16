@@ -53,10 +53,11 @@
       });
     }
 
-    if (report.primaryIncidents.length > 0) {
+    const techList = report.mainTechnicalIncidents || report.primaryIncidents;
+    if (techList.length > 0) {
       lines.push('## 2. Fail Tecnici e Soluzioni Proposte');
       lines.push('');
-      report.primaryIncidents.forEach((inc, idx) => {
+      techList.forEach((inc, idx) => {
         lines.push(`### ${idx + 1}. [${inc.severity.toUpperCase()}] ${inc.title}`);
         lines.push(`- **Categoria**: ${inc.category} · **Codice**: \`${inc.code}\``);
         lines.push(`- **Prima occorrenza (${tzLabel})**: ${formatTs(inc.firstEntry, tzMode)} (L${inc.firstEntry.lineNo}, \`${inc.firstEntry.fileName}\`)`);
@@ -65,16 +66,13 @@
         lines.push('');
         lines.push(`**Cos'è successo:** ${inc.whatHappened}`);
         if (inc.loopNote) lines.push(`> ${inc.loopNote}`);
-        if (inc.solution) {
+        if (inc.steps && inc.steps.length > 0) {
+          lines.push('');
+          lines.push('**Come risolverlo:**');
+          inc.steps.forEach((s, si) => lines.push(`${si + 1}. ${s}`));
+        } else if (inc.solution) {
           lines.push('');
           lines.push(`**Soluzione proposta:** ${inc.solution}`);
-        }
-        if (inc.correlatedChildren.length > 0) {
-          lines.push('');
-          lines.push('**Effetti a cascata collegati:**');
-          inc.correlatedChildren.forEach((ch) => {
-            lines.push(`- **${ch.title}** (${ch.count.toLocaleString('it-IT')}×): ${ch.whatHappened}`);
-          });
         }
         lines.push('');
       });

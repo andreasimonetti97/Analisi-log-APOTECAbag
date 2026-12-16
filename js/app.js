@@ -1,8 +1,5 @@
 /**
- * APOTECAbag Log Analyzer — Main Interactive Controller
- * Handles multi-file .log + local EPLAN .pdf schematic loading, Dosing Fails view,
- * Technical Fails view with Italian solutions & schematic cross-referencing,
- * in-page PDF sheet viewer modal, chronological timeline, and raw log explorer.
+ * APOTECAbag Log Analyzer — Simplified, Plain-Italian Interactive Controller
  */
 (function () {
   'use strict';
@@ -11,14 +8,12 @@
 
   const state = {
     parsedFiles: [],
-    schematic: null, // loaded local PDF schematic index
+    schematic: null,
     report: null,
     tzMode: 'local', // 'local' | 'utc'
     activeView: 'technical', // 'dosing' | 'technical' | 'timeline' | 'raw'
     searchQuery: '',
-    severityFilter: 'all',
     fileFilter: 'all',
-    flatCascades: false,
     rawSearch: '',
     rawLevel: 'all',
     rawPage: 1,
@@ -67,10 +62,11 @@
     schematicProgressFill: document.getElementById('schematic-progress-fill'),
 
     summaryBanner: document.getElementById('summary-banner'),
+    summaryWhen: document.getElementById('summary-when'),
     summaryHeadline: document.getElementById('summary-headline'),
-    summaryBody: document.getElementById('summary-body'),
-    metricPeriod: document.getElementById('metric-period'),
+    summaryBullets: document.getElementById('summary-bullets'),
     metricDosingFails: document.getElementById('metric-dosing-fails'),
+    metricDosingOk: document.getElementById('metric-dosing-ok'),
     metricPrimary: document.getElementById('metric-primary'),
     metricLines: document.getElementById('metric-lines'),
 
@@ -84,9 +80,7 @@
     badgeRaw: document.getElementById('badge-raw'),
     technicalFilters: document.getElementById('technical-filters'),
     searchInput: document.getElementById('search-input'),
-    severityFilter: document.getElementById('severity-filter'),
     fileFilter: document.getElementById('file-filter'),
-    toggleFlatCascades: document.getElementById('toggle-flat-cascades'),
 
     viewDosing: document.getElementById('view-dosing'),
     dosingStatsStrip: document.getElementById('dosing-stats-strip'),
@@ -96,6 +90,9 @@
     schematicCtaBar: document.getElementById('schematic-cta-bar'),
     btnCtaSchematic: document.getElementById('btn-cta-schematic'),
     incidentsList: document.getElementById('incidents-list'),
+    minorDisclosure: document.getElementById('minor-disclosure'),
+    minorTotalCount: document.getElementById('minor-total-count'),
+    minorList: document.getElementById('minor-list'),
     routineDisclosure: document.getElementById('routine-disclosure'),
     routineTotalCount: document.getElementById('routine-total-count'),
     routineGrid: document.getElementById('routine-grid'),
@@ -168,12 +165,12 @@
 
   function severityLabel(sev) {
     if (sev === 'fatal') return 'Fatale';
-    if (sev === 'critical') return 'Critico';
-    return 'Warning';
+    if (sev === 'critical') return 'Problema';
+    return 'Avviso';
   }
 
   // =========================================================================
-  // File Loading (.log/.txt + .pdf electrical schematic together!)
+  // File Loading (.log/.txt + .pdf electrical schematic)
   // =========================================================================
 
   async function handleFiles(fileList) {
@@ -192,7 +189,6 @@
       return;
     }
 
-    // 1. Parse log files first (fast!) so results appear right away
     if (logFiles.length > 0) {
       el.uploadStage.hidden = true;
       el.workspace.hidden = true;
@@ -214,7 +210,7 @@
           if (existingIdx >= 0) state.parsedFiles[existingIdx] = parsed;
           else state.parsedFiles.push(parsed);
         }
-        el.loadingSub.textContent = 'Estrazione Fail di Dosaggio e Fail Tecnici…';
+        el.loadingSub.textContent = 'Preparazione riepilogo semplice…';
         await new Promise((r) => setTimeout(r, 10));
         rebuildReport(true);
       } catch (err) {
@@ -226,7 +222,6 @@
       }
     }
 
-    // 2. Index schematic PDF locally in browser (use latest PDF if multiple selected)
     if (pdfFiles.length > 0) {
       await handleSchematicPdfFile(pdfFiles[pdfFiles.length - 1]);
     }
@@ -238,23 +233,23 @@
     const inWorkspace = Boolean(state.report);
     if (inWorkspace) {
       el.schematicProgressBar.hidden = false;
-      el.schematicProgressText.textContent = `Indicizzazione locale schema ${pdfFile.name}…`;
+      el.schematicProgressText.textContent = `Lettura schema ${pdfFile.name} nel browser…`;
       el.schematicProgressPct.textContent = '0%';
       el.schematicProgressFill.style.width = '0%';
     } else {
       el.schematicPreloadStatus.hidden = false;
-      el.schematicPreloadStatus.textContent = `Indicizzazione locale di ${pdfFile.name} in corso…`;
+      el.schematicPreloadStatus.textContent = `Lettura locale di ${pdfFile.name} in corso…`;
     }
 
     try {
       const schematic = await window.ApotecaSchematic.loadSchematicPdf(pdfFile, (done, total) => {
         const pct = Math.round((done / total) * 100);
         if (inWorkspace) {
-          el.schematicProgressText.textContent = `Indicizzazione locale schema ${pdfFile.name} (${done}/${total} pagine)…`;
+          el.schematicProgressText.textContent = `Lettura schema ${pdfFile.name} (${done}/${total} pagine)…`;
           el.schematicProgressPct.textContent = `${pct}%`;
           el.schematicProgressFill.style.width = `${pct}%`;
         } else {
-          el.schematicPreloadStatus.textContent = `Indicizzazione locale ${pdfFile.name}: ${done}/${total} pagine (${pct}%)…`;
+          el.schematicPreloadStatus.textContent = `Lettura locale ${pdfFile.name}: ${done}/${total} pagine (${pct}%)…`;
         }
       });
 
@@ -264,10 +259,10 @@
 
       if (state.report) {
         renderAll();
-        showToast(`Schema ${schematic.fileName} indicizzato (${schematic.totalPages} pagine, ${schematic.uniqueTagsCount} sigle).`);
+        showToast(`Schema ${schematic.fileName} collegato (${schematic.totalPages} pagine).`);
       } else {
         el.schematicPreloadStatus.hidden = false;
-        el.schematicPreloadStatus.textContent = `Schema pronto in locale: ${schematic.fileName} (${schematic.totalPages} pagine indicizzate). Ora trascina i tuoi file .log!`;
+        el.schematicPreloadStatus.textContent = `Schema pronto: ${schematic.fileName} (${schematic.totalPages} pagine). Ora trascina i tuoi file .log!`;
         showToast(`Schema ${schematic.fileName} caricato in locale.`);
       }
     } catch (err) {
@@ -296,7 +291,6 @@
     populateFileFilter();
 
     if (autoSelectTab) {
-      // If dosing fails exist, open Fail di Dosaggio directly; otherwise Fail Tecnici
       state.activeView = state.report.dosingReport.failCount > 0 ? 'dosing' : 'technical';
     }
     switchView(state.activeView);
@@ -307,14 +301,12 @@
     state.parsedFiles = [];
     state.report = null;
     state.searchQuery = '';
-    state.severityFilter = 'all';
     state.fileFilter = 'all';
     state.rawSearch = '';
     state.rawLevel = 'all';
     state.rawPage = 1;
     state.rawHighlightGlobalIdx = null;
     el.searchInput.value = '';
-    el.severityFilter.value = 'all';
     el.rawSearch.value = '';
     el.rawLevelFilter.value = 'all';
     el.aiOutputPanel.hidden = true;
@@ -326,7 +318,7 @@
     el.folderInput.value = '';
     if (state.schematic) {
       el.schematicPreloadStatus.hidden = false;
-      el.schematicPreloadStatus.textContent = `Schema ancora caricato in locale: ${state.schematic.fileName} (${state.schematic.totalPages} pagine).`;
+      el.schematicPreloadStatus.textContent = `Schema pronto in locale: ${state.schematic.fileName} (${state.schematic.totalPages} pagine).`;
     } else {
       el.schematicPreloadStatus.hidden = true;
     }
@@ -366,21 +358,18 @@
   }
 
   function renderFilesBar() {
-    const logChips = state.report.files.map((f, idx) => {
-      const sessionInfo = f.sessions[0]
-        ? `· ${escapeHtml(f.sessions[0].proc)} v${escapeHtml(f.sessions[0].assy)} · ${escapeHtml(f.offsetLabel)}`
-        : `· ${escapeHtml(f.formatLabel)}`;
+    const chips = state.report.files.map((f, idx) => {
       return `
         <div class="file-chip">
           <span class="file-chip-name">${escapeHtml(f.fileName)}</span>
-          <span class="file-chip-meta">${f.totalLines.toLocaleString('it-IT')} righe ${sessionInfo}</span>
+          <span class="file-chip-meta">${f.totalLines.toLocaleString('it-IT')} righe</span>
           <button type="button" class="file-chip-remove" data-remove-file="${idx}" title="Rimuovi file" aria-label="Rimuovi ${escapeHtml(f.fileName)}">&times;</button>
         </div>
       `;
     });
 
     if (state.schematic) {
-      logChips.push(`
+      chips.push(`
         <div class="file-chip is-schematic">
           <span class="file-chip-name">Schema: ${escapeHtml(state.schematic.fileName)}</span>
           <span class="file-chip-meta">${state.schematic.totalPages} pag. · locale</span>
@@ -389,39 +378,44 @@
       `);
     }
 
-    el.filesBar.innerHTML = logChips.join('');
+    el.filesBar.innerHTML = chips.join('');
     el.schematicCtaBar.hidden = Boolean(state.schematic);
     el.btnSchematicLabel.textContent = state.schematic ? 'Cambia PDF' : 'Schema PDF';
   }
 
   function renderSummary() {
     const r = state.report;
-    el.summaryBanner.dataset.status = r.executiveSummary.status;
-    el.summaryHeadline.textContent = r.executiveSummary.headline;
-    el.summaryBody.textContent = r.executiveSummary.body;
+    const sum = r.executiveSummary;
+    el.summaryBanner.dataset.status = sum.status;
+    el.summaryHeadline.textContent = sum.headline;
 
     const f = getClockFromMs(r.stats.firstLocalMs, r.stats.firstUtcMs);
     const l = getClockFromMs(r.stats.lastLocalMs, r.stats.lastUtcMs);
+    const tzTag = state.tzMode === 'utc' ? 'UTC' : 'ora locale';
     if (r.stats.firstLocalMs !== null && r.stats.lastLocalMs !== null) {
-      el.metricPeriod.textContent =
+      el.summaryWhen.textContent =
         f.date === l.date
-          ? `${f.dateIT} · ${f.timeShort}–${l.timeShort}`
-          : `${f.dateIT} ${f.timeShort} → ${l.dateIT} ${l.timeShort}`;
+          ? `${f.dateIT} · ${f.timeShort}–${l.timeShort} (${tzTag})`
+          : `${f.dateIT} ${f.timeShort} → ${l.dateIT} ${l.timeShort} (${tzTag})`;
     } else {
-      el.metricPeriod.textContent = 'Non rilevato';
+      el.summaryWhen.textContent = '';
     }
 
+    const bullets = sum.bullets || [sum.body];
+    el.summaryBullets.innerHTML = bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join('');
+
     el.metricDosingFails.textContent = r.stats.dosingFailCount.toLocaleString('it-IT');
-    el.metricPrimary.textContent = r.stats.primaryIncidentCount.toLocaleString('it-IT');
+    el.metricDosingOk.textContent = r.stats.dosingCompletedCount.toLocaleString('it-IT');
+    el.metricPrimary.textContent = r.stats.mainTechnicalCount.toLocaleString('it-IT');
     el.metricLines.textContent = r.stats.totalLines.toLocaleString('it-IT');
 
     el.badgeDosing.textContent = r.stats.dosingFailCount.toLocaleString('it-IT');
-    el.badgeTechnical.textContent = r.stats.primaryIncidentCount.toLocaleString('it-IT');
+    el.badgeTechnical.textContent = r.stats.mainTechnicalCount.toLocaleString('it-IT');
     el.badgeRaw.textContent = r.stats.totalEntries.toLocaleString('it-IT');
   }
 
   // =========================================================================
-  // VIEW 1: DOSING FAILS
+  // VIEW 1: DOSING FAILS (Simple, Direct, Scannable)
   // =========================================================================
 
   function renderDosingView() {
@@ -430,19 +424,19 @@
 
     el.dosingStatsStrip.innerHTML = `
       <div class="dosing-stat-card">
-        <span class="dosing-stat-label">Fail di Dosaggio / Scarti</span>
+        <span class="dosing-stat-label">Sacche scartate / Fail</span>
         <span class="dosing-stat-val ${dr.failCount > 0 ? 'is-fail' : 'is-ok'}">${dr.failCount.toLocaleString('it-IT')}</span>
       </div>
       <div class="dosing-stat-card">
-        <span class="dosing-stat-label">Dosaggi completati OK</span>
+        <span class="dosing-stat-label">Sacche dosate OK</span>
         <span class="dosing-stat-val is-ok">${dr.completedCount.toLocaleString('it-IT')}</span>
       </div>
       <div class="dosing-stat-card">
-        <span class="dosing-stat-label">Tasso successo dosaggio</span>
+        <span class="dosing-stat-label">Riuscita dosaggi</span>
         <span class="dosing-stat-val">${dr.successRate !== null ? dr.successRate + '%' : 'N/D'}</span>
       </div>
       <div class="dosing-stat-card">
-        <span class="dosing-stat-label">Lotti rilevati nei log</span>
+        <span class="dosing-stat-label">Lotti trovati</span>
         <span class="dosing-stat-val">${dr.lotsDetected.length}</span>
       </div>
     `;
@@ -450,11 +444,11 @@
     if (dr.fails.length === 0) {
       el.dosingList.innerHTML = `
         <div class="empty-state">
-          <h3>Nessun fail di dosaggio rilevato</h3>
+          <h3>Nessun fail di dosaggio</h3>
           <p>${
             dr.completedCount > 0
-              ? `Tutti i ${dr.completedCount} cicli di dosaggio trovati nei file caricati risultano completati in tolleranza senza scarti.`
-              : 'Nei file caricati non risultano scarti di dosaggio (rejected: True / fuori tolleranza). Controlla la scheda "Fail Tecnici" per eventuali guasti macchina.'
+              ? `Tutte le ${dr.completedCount} preparazioni trovate nei log sono andate a buon fine senza scarti.`
+              : 'Nessuna sacca scartata in questi file. Controlla la scheda "Fail Tecnici" se la macchina ha avuto altri blocchi.'
           }</p>
         </div>
       `;
@@ -468,42 +462,35 @@
     const c = getClock(df.entry);
     const metaItems = [];
 
-    if (df.prepId) metaItems.push(['Preparation ID', df.prepId]);
-    if (df.lot) {
-      metaItems.push(['Lotto', `#${df.lot.lotId}`]);
-      if (df.lot.drugName) metaItems.push(['Preparazione / Farmaco', df.lot.drugName]);
-      if (df.lot.sourceName) {
-        metaItems.push([
-          'Sorgente / Volume',
-          `${df.lot.sourceName}${df.lot.doseVolume ? ' · ' + df.lot.doseVolume : ''}`
-        ]);
-      }
-      if (df.lot.finalBagName) metaItems.push(['Sacca Finale', df.lot.finalBagName]);
-    }
-    if (df.outcomeCode !== null) metaItems.push(['OutcomeCode', String(df.outcomeCode)]);
-    if (df.instructionCode) metaItems.push(['Istruzione', df.instructionCode]);
-    if (df.targetVolume !== null) metaItems.push(['Volume Target', `${df.targetVolume} mL`]);
+    if (df.lot?.drugName) metaItems.push(['Farmaco', df.lot.drugName]);
+    if (df.lot?.lotId) metaItems.push(['Lotto', `#${df.lot.lotId}`]);
+    if (df.prepId) metaItems.push(['Preparazione', `#${df.prepId}`]);
     if (df.measuredWeightMg !== null) {
       const tolRange =
         df.toleranceLowerMg !== null && df.toleranceUpperMg !== null
-          ? ` (tolleranza ${df.toleranceLowerMg}–${df.toleranceUpperMg} mg)`
+          ? ` (consentito ${df.toleranceLowerMg}–${df.toleranceUpperMg} mg)`
           : '';
-      metaItems.push(['Peso Rilevato', `${df.measuredWeightMg} mg (${(df.measuredWeightMg / 1000).toFixed(3)} g)${tolRange}`]);
+      metaItems.push(['Peso dosato', `${df.measuredWeightMg} mg${tolRange}`]);
+    } else if (df.lot?.doseVolume) {
+      metaItems.push(['Volume', df.lot.doseVolume]);
     }
-    if (df.subInjections && df.subInjections.length > 0) {
-      metaItems.push(['Sub-iniezioni', `${df.subInjections.length} (${df.subInjections.map((v) => v.toFixed(2)).join(' + ')} mL)`]);
-    }
+    if (df.outcomeCode !== null) metaItems.push(['Codice esito', String(df.outcomeCode)]);
+
+    const stepsHtml =
+      df.steps && df.steps.length > 0
+        ? `<ol class="steps-list">${df.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol>`
+        : `<p class="solution-text">${escapeHtml(df.action)}</p>`;
 
     const contextHtml =
       df.linkedContext && df.linkedContext.length > 0
         ? `
           <div class="checks-block">
-            <h4>Eventi immediatamente precedenti (contesto scatenante)</h4>
+            <h4>Cosa è successo appena prima dello scarto</h4>
             <ul class="context-triggers-list">
               ${df.linkedContext
                 .map(
                   (ev) =>
-                    `<li><strong>${ev.kind === 'alarm' ? 'Allarme' : 'Operatore'}</strong> (L${ev.lineNo}): ${escapeHtml(ev.summary)}</li>`
+                    `<li><strong>${ev.kind === 'alarm' ? 'Allarme macchina' : 'Risposta operatore'}</strong>: ${escapeHtml(ev.summary)}</li>`
                 )
                 .join('')}
             </ul>
@@ -511,7 +498,7 @@
         `
         : '';
 
-    const snippet = renderContextSnippet('Evento scarto dosaggio', df.entry, 'critical');
+    const snippet = renderContextSnippet('Riga originale dello scarto', df.entry, 'critical');
 
     return `
       <article class="incident-card" id="${escapeHtml(df.id)}">
@@ -519,22 +506,13 @@
           <div class="incident-title-group">
             <div class="incident-badges">
               <span class="sev-pill dosing">Fail Dosaggio #${num}</span>
-              <span class="cat-tag">${escapeHtml(df.station || 'Dosaggio')}</span>
-              ${df.outcomeCode !== null ? `<span class="code-tag">outcomeCode: ${escapeHtml(df.outcomeCode)}</span>` : ''}
             </div>
             <h3 class="incident-title">${escapeHtml(df.errorType)}</h3>
-          </div>
-          <div class="incident-count-box">
-            <div class="incident-count-num">${escapeHtml(c.timeSec)}</div>
-            <div class="incident-count-sub">${escapeHtml(c.dateIT)} (${tzTag})</div>
+            <div class="simple-when-line">
+              Giorno <strong>${escapeHtml(c.dateIT)}</strong> alle <strong>${escapeHtml(c.timeSec)}</strong> (${tzTag})
+            </div>
           </div>
         </header>
-
-        <div class="incident-when">
-          <div class="when-item"><span class="when-label">Data:</span><span class="when-val">${escapeHtml(c.dateIT)}</span></div>
-          <div class="when-item"><span class="when-label">Ora (${tzTag}):</span><span class="when-val">${escapeHtml(c.timeSec)}</span></div>
-          <div class="when-item"><span class="when-label">File / Riga:</span><span class="when-val">${escapeHtml(df.entry.fileName)} : L${df.entry.lineNo}</span></div>
-        </div>
 
         <div class="incident-body">
           ${
@@ -557,23 +535,26 @@
           }
 
           <div class="explain-block">
-            <h4>Quale errore di dosaggio è stato commesso</h4>
+            <h4>Cos'è successo</h4>
             <p class="explain-text">${escapeHtml(df.explanation)}</p>
-          </div>
-
-          <div class="solution-box">
-            <h4>Cosa fare / Verifica consigliata</h4>
-            <p class="solution-text">${escapeHtml(df.action)}</p>
           </div>
 
           ${contextHtml}
 
+          <div class="solution-box">
+            <h4>Cosa fare</h4>
+            ${stepsHtml}
+          </div>
+
           <details class="evidence-details">
             <summary class="evidence-summary">
-              <span>Mostra righe originali del log (±2 righe)</span>
-              <span class="mono">L${df.entry.lineNo}</span>
+              <span>Dettagli tecnici e riga del log</span>
+              <span class="mono">${escapeHtml(df.entry.fileName)} · L${df.entry.lineNo}</span>
             </summary>
-            <div class="evidence-content">${snippet}</div>
+            <div class="evidence-content">
+              ${df.instructionCode ? `<div class="nearby-tags"><strong>Istruzione:</strong> <code>${escapeHtml(df.instructionCode)}</code></div>` : ''}
+              ${snippet}
+            </div>
           </details>
         </div>
       </article>
@@ -581,23 +562,13 @@
   }
 
   // =========================================================================
-  // VIEW 2: TECHNICAL FAILS (+ Proposed Italian Solution + Local PDF Schematic)
+  // VIEW 2: TECHNICAL FAILS (Main Machine Problems + Collapsible Minor Notes)
   // =========================================================================
 
-  function getFilteredIncidents() {
-    const sourceList = state.flatCascades ? state.report.allIncidents : state.report.primaryIncidents;
+  function filterList(list) {
     const q = state.searchQuery.trim().toLowerCase();
-
-    return sourceList.filter((inc) => {
-      if (state.severityFilter === 'critical' && inc.severity !== 'critical' && inc.severity !== 'fatal') {
-        return false;
-      }
-      if (state.severityFilter === 'warning' && inc.severity !== 'warning') {
-        return false;
-      }
-      if (state.fileFilter !== 'all' && !inc.files.has(state.fileFilter)) {
-        return false;
-      }
+    return list.filter((inc) => {
+      if (state.fileFilter !== 'all' && !inc.files.has(state.fileFilter)) return false;
       if (q) {
         const hay = [
           inc.title,
@@ -606,8 +577,7 @@
           inc.category,
           inc.whatHappened,
           inc.solution,
-          inc.firstEntry.message,
-          ...inc.correlatedChildren.map((c) => `${c.title} ${c.code} ${c.firstEntry.message}`)
+          inc.firstEntry.message
         ]
           .join(' ')
           .toLowerCase();
@@ -618,34 +588,57 @@
   }
 
   function renderTechnicalIncidents() {
-    const list = getFilteredIncidents();
+    const mainList = filterList(state.report.mainTechnicalIncidents);
+    const minorList = filterList(state.report.minorTechnicalIncidents);
     const tzTag = state.tzMode === 'utc' ? 'UTC' : 'ora locale';
 
-    if (list.length === 0) {
-      if (state.report.primaryIncidents.length === 0) {
-        el.incidentsList.innerHTML = `
-          <div class="empty-state">
-            <h3>Nessun fail tecnico rilevato</h3>
-            <p>Non sono stati rilevati allarmi macchina, guasti driver o eccezioni software nei file caricati.</p>
-          </div>
-        `;
-      } else {
-        el.incidentsList.innerHTML = `
-          <div class="empty-state">
-            <h3>Nessun risultato con questi filtri</h3>
-            <p>Prova a rimuovere la ricerca o cambiare il filtro gravità.</p>
-          </div>
-        `;
-      }
+    if (mainList.length === 0) {
+      el.incidentsList.innerHTML =
+        state.report.mainTechnicalIncidents.length === 0
+          ? `
+            <div class="empty-state">
+              <h3>Nessun guasto macchina rilevato</h3>
+              <p>Nessun blocco hardware, allarme robot o errore critico trovato nei file caricati.</p>
+            </div>
+          `
+          : `
+            <div class="empty-state">
+              <h3>Nessun risultato trovato</h3>
+              <p>Prova a cancellare la parola cercata.</p>
+            </div>
+          `;
     } else {
-      el.incidentsList.innerHTML = list.map((inc) => renderIncidentCard(inc, tzTag)).join('');
+      el.incidentsList.innerHTML = mainList.map((inc) => renderIncidentCard(inc, tzTag)).join('');
+    }
+
+    // Minor software notes (collapsed by default so main view stays calm & clear!)
+    if (minorList.length > 0) {
+      el.minorDisclosure.hidden = false;
+      el.minorTotalCount.textContent = `${minorList.length} note minori`;
+      el.minorList.innerHTML = minorList
+        .map((inc) => {
+          const c = getClock(inc.firstEntry);
+          return `
+            <div class="minor-row">
+              <div class="minor-row-main">
+                <div class="minor-row-title">${escapeHtml(inc.title)}</div>
+                <div class="minor-row-desc">${escapeHtml(inc.whatHappened)}</div>
+              </div>
+              <div class="minor-row-meta">${inc.count}× · ${escapeHtml(c.dateIT)} ${escapeHtml(c.timeShort)}</div>
+              <button type="button" class="link-jump" data-jump-global="${inc.firstEntry.globalIndex}">L${inc.firstEntry.lineNo} →</button>
+            </div>
+          `;
+        })
+        .join('');
+    } else {
+      el.minorDisclosure.hidden = true;
     }
 
     const routine = state.report.routineSummary;
     if (routine.length > 0) {
       const totalRoutine = routine.reduce((s, x) => s + x.count, 0);
       el.routineDisclosure.hidden = false;
-      el.routineTotalCount.textContent = `${totalRoutine.toLocaleString('it-IT')} voci normali`;
+      el.routineTotalCount.textContent = `${totalRoutine.toLocaleString('it-IT')} righe normali`;
       el.routineGrid.innerHTML = routine
         .slice(0, 12)
         .map(
@@ -662,6 +655,14 @@
     }
   }
 
+  function cleanBomDesc(raw) {
+    return (raw || '')
+      .replace(/\b\d{6,}\b/g, '')
+      .replace(/\s{2,}/g, ' ')
+      .trim()
+      .slice(0, 95);
+  }
+
   function renderSchematicRefBlock(inc) {
     if (!state.schematic || !window.ApotecaSchematic) return '';
     const ref = window.ApotecaSchematic.lookupIncidentInSchematic(state.schematic, inc);
@@ -671,8 +672,8 @@
     if (!hasPages && !ref.missingExactTag) return '';
 
     const missingNotice = ref.missingExactTag
-      ? `<div class="schematic-warn-note">Sigla <code>${escapeHtml(ref.candidateTags[0])}</code> non presente in <code>${escapeHtml(ref.schematicFileName)}</code> (probabile diversa revisione macchina).${
-          hasPages ? ` Mostrati fogli correlati per "${escapeHtml(ref.matchedKeyword)}".` : ' Prova a caricare lo schema PDF della revisione corretta.'
+      ? `<div class="schematic-warn-note">Sigla <code>${escapeHtml(ref.candidateTags[0])}</code> non trovata in <code>${escapeHtml(ref.schematicFileName)}</code> (probabile diversa revisione macchina).${
+          hasPages ? ` Mostrati fogli simili:` : ' Carica il PDF della revisione giusta.'
         }</div>`
       : '';
 
@@ -681,12 +682,13 @@
         ? `
           <ul class="bom-list">
             ${ref.bomMatches
+              .slice(0, 2)
               .map(
                 (b) => `
               <li class="bom-row">
                 <span class="bom-sef">${escapeHtml(b.sef)}</span>
-                <span class="bom-desc">${escapeHtml(b.description)}</span>
-                <button type="button" class="link-jump" data-open-pdf-page="${b.pageNum}">BOM Pag. ${b.pageNum}</button>
+                <span class="bom-desc">${escapeHtml(cleanBomDesc(b.description))}</span>
+                <button type="button" class="link-jump" data-open-pdf-page="${b.pageNum}">Apri Pag. ${b.pageNum}</button>
               </li>
             `
               )
@@ -695,7 +697,7 @@
         `
         : '';
 
-    const allSheets = [...ref.circuitPages, ...ref.bomPages.slice(0, 2), ...ref.summaryPages.slice(0, 1)];
+    const allSheets = [...ref.circuitPages.slice(0, 4), ...ref.bomPages.slice(0, 1)];
     const sheetsHtml =
       allSheets.length > 0
         ? `
@@ -703,9 +705,9 @@
             ${allSheets
               .map(
                 (s) => `
-              <button type="button" class="sheet-btn" data-open-pdf-page="${s.pageNum}" title="${escapeHtml(s.zone || s.title)}">
-                <span class="sheet-btn-id">${escapeHtml(s.sheetId)}</span>
-                <span>Pag. ${s.pageNum} · ${escapeHtml(s.title.slice(0, 32))}</span>
+              <button type="button" class="sheet-btn" data-open-pdf-page="${s.pageNum}" title="Apri questo foglio dello schema elettrico">
+                <span class="sheet-btn-id">Apri Pag. ${s.pageNum}</span>
+                <span>${escapeHtml(s.sheetId)} · ${escapeHtml(s.title.slice(0, 28))}</span>
               </button>
             `
               )
@@ -714,22 +716,15 @@
         `
         : '';
 
-    const nearby = ref.circuitPages[0]?.nearbyNotes || [];
-    const nearbyHtml =
-      nearby.length > 0
-        ? `<div class="nearby-tags"><strong>Elementi sullo stesso foglio (${escapeHtml(ref.circuitPages[0].sheetId)}):</strong> ${escapeHtml(nearby.join(' · '))}</div>`
-        : '';
-
     return `
       <div class="schematic-ref-box">
         <div class="schematic-ref-head">
-          <h4>Riferimenti Schema Elettrico${ref.exactTagFound ? ` — Sigla ${escapeHtml(ref.matchedTag)}` : ''}</h4>
+          <h4>Dove trovarlo sullo schema elettrico</h4>
           <span class="schematic-ref-file">${escapeHtml(ref.schematicFileName)}</span>
         </div>
         ${missingNotice}
         ${bomHtml}
         ${sheetsHtml}
-        ${nearbyHtml}
       </div>
     `;
   }
@@ -739,21 +734,23 @@
     const lastClock = getClock(inc.lastEntry);
     const sameDay = firstClock.date === lastClock.date;
 
-    const whenHtml =
-      inc.count === 1
-        ? `
-          <div class="when-item"><span class="when-label">Data:</span><span class="when-val">${escapeHtml(firstClock.dateIT)}</span></div>
-          <div class="when-item"><span class="when-label">Ora (${tzTag}):</span><span class="when-val">${escapeHtml(firstClock.timeSec)}</span></div>
-          <div class="when-item"><span class="when-label">File / Riga:</span><span class="when-val">${escapeHtml(inc.firstEntry.fileName)} : L${inc.firstEntry.lineNo}</span></div>
-        `
-        : `
-          <div class="when-item"><span class="when-label">Data:</span><span class="when-val">${sameDay ? escapeHtml(firstClock.dateIT) : `${escapeHtml(firstClock.dateIT)} → ${escapeHtml(lastClock.dateIT)}`}</span></div>
-          <div class="when-item"><span class="when-label">Prima volta (${tzTag}):</span><span class="when-val">${escapeHtml(firstClock.timeSec)}</span></div>
-          <div class="when-item"><span class="when-label">Ultima volta:</span><span class="when-val">${escapeHtml(lastClock.timeSec)}</span></div>
-          <div class="when-item"><span class="when-label">Durata:</span><span class="when-val">${escapeHtml(inc.durationLabel)}</span></div>
-          ${inc.threadsList.length > 0 ? `<div class="when-item"><span class="when-label">Thread:</span><span class="when-val">${escapeHtml(inc.threadsList.join(', '))}</span></div>` : ''}
-        `;
+    let whenText = '';
+    if (inc.count === 1) {
+      whenText = `Giorno <strong>${escapeHtml(firstClock.dateIT)}</strong> alle <strong>${escapeHtml(firstClock.timeSec)}</strong> (${tzTag})`;
+    } else if (sameDay) {
+      whenText = `Giorno <strong>${escapeHtml(firstClock.dateIT)}</strong> · dalle <strong>${escapeHtml(firstClock.timeShort)}</strong> alle <strong>${escapeHtml(lastClock.timeShort)}</strong> (${escapeHtml(inc.durationLabel)}, ripetuto ${inc.count.toLocaleString('it-IT')} volte)`;
+    } else {
+      whenText = `Dal <strong>${escapeHtml(firstClock.dateIT)}</strong> al <strong>${escapeHtml(lastClock.dateIT)}</strong> · ${escapeHtml(inc.durationLabel)} totali (${inc.count.toLocaleString('it-IT')} volte)`;
+    }
 
+    const stepsHtml =
+      inc.steps && inc.steps.length > 0
+        ? `<ol class="steps-list">${inc.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol>`
+        : `<p class="solution-text">${escapeHtml(inc.solution)}</p>`;
+
+    const schematicHtml = renderSchematicRefBlock(inc);
+
+    // Everything technical (episodes, cascades, raw code, log lines) goes neatly inside ONE collapsible details!
     const episodesHtml =
       inc.episodes && inc.episodes.length > 1
         ? `
@@ -764,14 +761,11 @@
                 .map((ep) => {
                   const es = getClock(ep.startEntry);
                   const ee = getClock(ep.endEntry);
-                  const epDur = window.ApotecaDiagnostics.formatDurationIT(
-                    ep.startUtcMs !== null && ep.endUtcMs !== null ? ep.endUtcMs - ep.startUtcMs : 0
-                  );
                   return `
                     <li class="episode-row">
                       <span class="mono episode-date">${escapeHtml(es.dateIT)}</span>
                       <span class="mono episode-range">${escapeHtml(es.timeSec)} → ${escapeHtml(ee.timeSec)}</span>
-                      <span class="episode-meta">${ep.count.toLocaleString('it-IT')}× · ${escapeHtml(epDur)} · ${escapeHtml(ep.startEntry.fileName)}</span>
+                      <span class="episode-meta">${ep.count.toLocaleString('it-IT')}× · ${escapeHtml(ep.startEntry.fileName)}</span>
                       <button type="button" class="link-jump" data-jump-global="${ep.startEntry.globalIndex}">L${ep.startEntry.lineNo} →</button>
                     </li>
                   `;
@@ -783,21 +777,17 @@
         : '';
 
     const cascadesHtml =
-      !state.flatCascades && inc.correlatedChildren.length > 0
+      inc.correlatedChildren.length > 0
         ? `
           <div class="cascade-block">
-            <h4>Effetti a cascata collegati (${inc.correlatedChildren.length})</h4>
+            <h4>Conseguenze automatiche collegate (${inc.correlatedChildren.length})</h4>
             <ul class="cascade-list">
               ${inc.correlatedChildren
                 .map(
                   (ch) => `
                   <li class="cascade-item">
-                    <div class="cascade-head">
-                      <span class="sev-pill ${ch.severity}">${severityLabel(ch.severity)}</span>
-                      <span class="cascade-title">${escapeHtml(ch.title)}</span>
-                      <span class="cascade-count">${ch.count.toLocaleString('it-IT')}× · L${ch.firstEntry.lineNo}</span>
-                    </div>
-                    <p class="cascade-explain">${escapeHtml(ch.whatHappened)}</p>
+                    <span class="cascade-title">${escapeHtml(ch.title)}</span>
+                    <span class="cascade-count">(${ch.count.toLocaleString('it-IT')}×)</span>
                   </li>
                 `
                 )
@@ -807,19 +797,7 @@
         `
         : '';
 
-    const solutionHtml = inc.solution
-      ? `
-        <div class="solution-box">
-          <h4>Soluzione proposta</h4>
-          <p class="solution-text">${escapeHtml(inc.solution)}</p>
-        </div>
-      `
-      : '';
-
-    const schematicHtml = renderSchematicRefBlock(inc);
-
-    const snippets = [];
-    snippets.push(renderContextSnippet('Prima occorrenza', inc.firstEntry, inc.severity));
+    const snippets = [renderContextSnippet('Prima occorrenza', inc.firstEntry, inc.severity)];
     if (inc.count > 1 && inc.lastEntry !== inc.firstEntry) {
       snippets.push(renderContextSnippet('Ultima occorrenza', inc.lastEntry, inc.severity));
     }
@@ -831,36 +809,41 @@
             <div class="incident-badges">
               <span class="sev-pill ${inc.severity}">${severityLabel(inc.severity)}</span>
               <span class="cat-tag">${escapeHtml(inc.category)}</span>
-              <span class="code-tag">${escapeHtml(inc.code)}</span>
             </div>
             <h3 class="incident-title">${escapeHtml(inc.title)}</h3>
+            <div class="simple-when-line">${whenText}</div>
           </div>
-          <div class="incident-count-box">
-            <div class="incident-count-num">${inc.count.toLocaleString('it-IT')}×</div>
-            <div class="incident-count-sub">${escapeHtml(inc.cadenceLabel)}</div>
-          </div>
+          ${
+            inc.count > 1
+              ? `<div class="incident-count-box">
+                  <div class="incident-count-num">${inc.count.toLocaleString('it-IT')}×</div>
+                  <div class="incident-count-sub">${escapeHtml(inc.cadenceLabel)}</div>
+                </div>`
+              : ''
+          }
         </header>
-
-        <div class="incident-when">${whenHtml}</div>
 
         <div class="incident-body">
           <div class="explain-block">
             <h4>Cos'è successo</h4>
             <p class="explain-text">${escapeHtml(inc.whatHappened)}</p>
-            ${inc.loopNote ? `<p class="loop-note">${escapeHtml(inc.loopNote)}</p>` : ''}
           </div>
 
-          ${solutionHtml}
+          <div class="solution-box">
+            <h4>Come risolverlo</h4>
+            ${stepsHtml}
+          </div>
+
           ${schematicHtml}
-          ${episodesHtml}
-          ${cascadesHtml}
 
           <details class="evidence-details">
             <summary class="evidence-summary">
-              <span>Mostra righe originali del log e contesto (±2 righe)</span>
-              <span class="mono">L${inc.firstEntry.lineNo}${inc.count > 1 ? ` … L${inc.lastEntry.lineNo}` : ''}</span>
+              <span>Dettagli tecnici e righe del log</span>
+              <span class="mono">${escapeHtml(inc.code)} · L${inc.firstEntry.lineNo}</span>
             </summary>
             <div class="evidence-content">
+              ${episodesHtml}
+              ${cascadesHtml}
               ${snippets.join('')}
             </div>
           </details>
@@ -884,7 +867,7 @@
       const cls = isTarget
         ? `ctx-line is-target ${severity === 'warning' ? 'is-warn' : ''}`
         : 'ctx-line';
-      const formatted = `L${String(e.lineNo).padEnd(6)} ${c.timeSec} | ${e.level.padEnd(5)} | Thd ${String(e.thread).padEnd(2)} | ${e.source}::${e.method} | ${e.message}`;
+      const formatted = `L${String(e.lineNo).padEnd(6)} ${c.timeSec} | ${e.level.padEnd(5)} | ${e.source}::${e.method} | ${e.message}`;
       linesHtml.push(`<span class="${cls}">${escapeHtml(formatted)}</span>`);
     }
 
@@ -905,8 +888,7 @@
 
   function renderTimeline() {
     const r = state.report;
-    const tzLabel = state.tzMode === 'utc' ? 'Orario UTC' : 'Orario Locale';
-    el.timelineTzLabel.textContent = tzLabel;
+    el.timelineTzLabel.textContent = state.tzMode === 'utc' ? 'Orario UTC' : 'Orario Locale';
 
     const map = state.tzMode === 'utc' ? r.hourlyUtcTotals : r.hourlyLocalTotals;
     const keys = Array.from(map.keys()).sort();
@@ -925,7 +907,7 @@
           const hourLabel = k.slice(11, 13) + ':00';
           const dayShort = k.slice(8, 10) + '/' + k.slice(5, 7);
           return `
-            <div class="bar-col" title="${escapeHtml(dayShort)} ${escapeHtml(hourLabel)} — ${item.total.toLocaleString('it-IT')} eventi (${item.critical} critici, ${item.warning} warning)">
+            <div class="bar-col" title="${escapeHtml(dayShort)} ${escapeHtml(hourLabel)} — ${item.total.toLocaleString('it-IT')} eventi">
               <span class="bar-count">${item.total > 999 ? (item.total / 1000).toFixed(1) + 'k' : item.total}</span>
               <div class="bar-track">
                 ${warnPct > 0 ? `<div class="bar-seg-warn" style="height:${Math.max(warnPct, 3)}%"></div>` : ''}
@@ -939,7 +921,7 @@
     }
 
     if (r.timelineEpisodes.length === 0) {
-      el.timelineList.innerHTML = '<li class="section-sub">Nessun episodio anomalo registrato.</li>';
+      el.timelineList.innerHTML = '<li class="section-sub">Nessun episodio critico registrato.</li>';
       return;
     }
 
@@ -948,7 +930,7 @@
         const sc = getClock(ep.startEntry);
         const ec = getClock(ep.endEntry);
         const dur = window.ApotecaDiagnostics.formatDurationIT(ep.durationMs);
-        const rangeTxt = ep.count > 1 ? `${sc.timeSec} → ${ec.timeSec}` : sc.timeSec;
+        const rangeTxt = ep.count > 1 ? `${sc.timeShort} → ${ec.timeShort}` : sc.timeSec;
 
         if (ep.kind === 'dosing') {
           const df = ep.dosingFail;
@@ -963,10 +945,7 @@
                   <span class="sev-pill dosing">Fail Dosaggio</span>
                   ${escapeHtml(df.errorType)}
                 </div>
-                <p class="timeline-desc">
-                  ${df.lot ? `Lotto #${escapeHtml(df.lot.lotId)} (${escapeHtml(df.lot.drugName)}). ` : ''}
-                  ${escapeHtml(df.instructionCode || '')}
-                </p>
+                <p class="timeline-desc">${df.lot ? `Lotto #${escapeHtml(df.lot.lotId)} — ${escapeHtml(df.lot.drugName)}` : escapeHtml(df.explanation)}</p>
               </div>
               <button type="button" class="link-jump" data-jump-global="${ep.startEntry.globalIndex}">Riga L${ep.startEntry.lineNo} →</button>
             </li>
@@ -987,7 +966,7 @@
               </div>
               <p class="timeline-desc">
                 ${ep.count > 1 ? `Ripetuto <strong>${ep.count.toLocaleString('it-IT')} volte</strong> (${escapeHtml(dur)}). ` : ''}
-                ${escapeHtml(inc.shortLabel)}
+                ${escapeHtml(inc.whatHappened)}
               </p>
             </div>
             <button type="button" class="link-jump" data-jump-global="${ep.startEntry.globalIndex}">Riga L${ep.startEntry.lineNo} →</button>
@@ -1116,7 +1095,7 @@
   }
 
   // =========================================================================
-  // In-Page PDF Schematic Sheet Viewer Modal
+  // PDF Viewer Modal
   // =========================================================================
 
   async function openPdfViewer(pageNum) {
@@ -1142,7 +1121,7 @@
       el.btnPdfPrev.disabled = res.pageNum <= 1;
       el.btnPdfNext.disabled = res.pageNum >= state.schematic.totalPages;
     } catch (err) {
-      showToast('Errore rendering foglio PDF: ' + err.message);
+      showToast('Errore apertura foglio PDF: ' + err.message);
     }
   }
 
@@ -1151,7 +1130,7 @@
   }
 
   // =========================================================================
-  // Demo Log Generator (Shows BOTH Dosing Fails and Technical Fails)
+  // Demo Log Generator
   // =========================================================================
 
   function buildDemoLogText() {
@@ -1207,7 +1186,7 @@
     const parsed = window.ApotecaParser.parseLogFile(buildDemoLogText(), 'esempio-APOTECAbag-2026-11-30.log');
     state.parsedFiles = [parsed];
     rebuildReport(true);
-    showToast('Log dimostrativo caricato (include Fail di Dosaggio e Fail Tecnici).');
+    showToast('Esempio caricato.');
   });
 
   el.dropzone.addEventListener('click', () => el.fileInput.click());
@@ -1227,13 +1206,11 @@
     e.target.value = '';
   });
   el.schematicInput.addEventListener('change', (e) => {
-    if (e.target.files && e.target.files[0]) {
-      handleSchematicPdfFile(e.target.files[0]);
-    }
+    if (e.target.files && e.target.files[0]) handleSchematicPdfFile(e.target.files[0]);
     e.target.value = '';
   });
 
-  // Global drag & drop (.log + .pdf!)
+  // Global drag & drop
   let dragDepth = 0;
   window.addEventListener('dragenter', (e) => {
     if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
@@ -1263,7 +1240,6 @@
     handleFiles(e.dataTransfer.files);
   });
 
-  // Timezone toggle
   [el.btnTzLocal, el.btnTzUtc].forEach((btn) => {
     btn.addEventListener('click', () => {
       state.tzMode = btn.dataset.tz;
@@ -1275,12 +1251,10 @@
 
   el.btnReset.addEventListener('click', resetAll);
 
-  // Remove individual log or schematic chip
   el.filesBar.addEventListener('click', (e) => {
     const rmFile = e.target.closest('[data-remove-file]');
     if (rmFile) {
-      const idx = parseInt(rmFile.dataset.removeFile, 10);
-      state.parsedFiles.splice(idx, 1);
+      state.parsedFiles.splice(parseInt(rmFile.dataset.removeFile, 10), 1);
       rebuildReport(false);
       return;
     }
@@ -1288,34 +1262,23 @@
     if (rmSch) {
       state.schematic = null;
       renderAll();
-      showToast('Schema elettrico rimosso dalla memoria del browser.');
+      showToast('Schema elettrico rimosso.');
     }
   });
 
-  // Tabs
   el.tabs.forEach((tab) => {
     tab.addEventListener('click', () => switchView(tab.dataset.view));
   });
 
-  // Technical filters
   el.searchInput.addEventListener('input', (e) => {
     state.searchQuery = e.target.value;
-    renderTechnicalIncidents();
-  });
-  el.severityFilter.addEventListener('change', (e) => {
-    state.severityFilter = e.target.value;
     renderTechnicalIncidents();
   });
   el.fileFilter.addEventListener('change', (e) => {
     state.fileFilter = e.target.value;
     renderTechnicalIncidents();
   });
-  el.toggleFlatCascades.addEventListener('change', (e) => {
-    state.flatCascades = e.target.checked;
-    renderTechnicalIncidents();
-  });
 
-  // Global delegated clicks: Jump to Raw Log OR Open PDF Schematic Page
   document.addEventListener('click', (e) => {
     const jump = e.target.closest('[data-jump-global]');
     if (jump) {
@@ -1330,7 +1293,7 @@
     }
   });
 
-  // PDF Viewer Modal controls
+  // PDF Viewer Modal
   el.btnClosePdfModal.addEventListener('click', closePdfViewer);
   el.pdfModal.addEventListener('click', (e) => {
     if (e.target === el.pdfModal) closePdfViewer();
