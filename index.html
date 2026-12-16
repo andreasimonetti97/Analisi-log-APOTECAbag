@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Analisi Log APOTECAbag — Diagnostica Errori e Allarmi</title>
-  <meta name="description" content="Analizzatore locale di file di log Loccioni APOTECAbag e log testuali: estrae data, ora locale/UTC, raggruppa errori e loop, correla cause ed effetti e spiega cos'è successo in italiano." />
+  <title>Analisi Log APOTECAbag — Fail di Dosaggio e Fail Tecnici</title>
+  <meta name="description" content="Analizzatore 100% locale per log Loccioni APOTECAbag: separa Fail di Dosaggio e Fail Tecnici con soluzioni in italiano e incrocio locale con gli schemi elettrici PDF EPLAN." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f6e6e'/%3E%3Cpath d='M7 17h4l2.5-6 4 11 2.5-5H25' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -24,7 +24,7 @@
         </div>
         <div class="brand-text">
           <span class="brand-name">APOTECAbag Log Analyzer</span>
-          <span class="brand-sub">Diagnostica errori &amp; allarmi macchina</span>
+          <span class="brand-sub">Fail di Dosaggio &amp; Fail Tecnici</span>
         </div>
       </div>
 
@@ -36,7 +36,12 @@
 
         <button type="button" class="btn btn-secondary" id="btn-add-files">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-          Aggiungi file
+          Aggiungi log
+        </button>
+
+        <button type="button" class="btn btn-secondary" id="btn-add-schematic" title="Carica schema elettrico PDF della macchina (resta 100% locale nel browser)">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>
+          <span id="btn-schematic-label">Schema PDF</span>
         </button>
 
         <div class="dropdown" id="export-dropdown">
@@ -61,21 +66,21 @@
 
   <main class="container">
     <!-- Hidden file inputs -->
-    <input type="file" id="file-input" multiple accept=".log,.txt,.out,.csv,text/plain" hidden />
+    <input type="file" id="file-input" multiple accept=".log,.txt,.out,.csv,.pdf,text/plain,application/pdf" hidden />
     <input type="file" id="folder-input" webkitdirectory directory multiple hidden />
+    <input type="file" id="schematic-input" accept=".pdf,application/pdf" hidden />
 
     <!-- EMPTY / UPLOAD STATE -->
     <section class="upload-stage" id="upload-stage">
       <div class="hero-copy">
-        <h1>Analizza i log e scopri subito cosa è andato storto</h1>
+        <h1>Analizza i log APOTECAbag: Fail di Dosaggio e Fail Tecnici</h1>
         <p class="hero-lead">
-          Carica uno o più file di log <strong>Loccioni APOTECAbag</strong> (o qualsiasi file di log testuale).
-          La pagina estrae automaticamente data e ora locale, raggruppa le migliaia di righe ripetitive,
-          collega gli errori a cascata e spiega in italiano chiaro cos'è successo.
+          Trascina insieme i file <strong><code>.log</code></strong> e (opzionale) lo <strong>schema elettrico <code>.pdf</code></strong> della macchina.
+          Separa automaticamente gli <strong>errori di dosaggio</strong> dai <strong>guasti tecnici</strong>, propone una soluzione in italiano e incrocia i fogli dello schema direttamente nel tuo browser.
         </p>
       </div>
 
-      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Trascina qui i file di log o clicca per selezionarli">
+      <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Trascina qui file di log e schema elettrico PDF">
         <div class="dropzone-icon" aria-hidden="true">
           <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -83,31 +88,33 @@
             <line x1="12" y1="3" x2="12" y2="15"/>
           </svg>
         </div>
-        <div class="dropzone-title">Trascina qui i tuoi file <code>.log</code> o <code>.txt</code></div>
-        <div class="dropzone-hint">Supporta file singoli, giornate multiple o intere cartelle — anche decine di migliaia di righe</div>
+        <div class="dropzone-title">Trascina qui i file <code>.log</code> (e lo schema <code>.pdf</code> se vuoi)</div>
+        <div class="dropzone-hint">Puoi caricare più giornate insieme e qualunque revisione di schema elettrico EPLAN</div>
         <div class="dropzone-actions">
-          <button type="button" class="btn btn-primary" id="btn-pick-files">Seleziona file di log</button>
+          <button type="button" class="btn btn-primary" id="btn-pick-files">Seleziona log / PDF</button>
           <button type="button" class="btn btn-secondary" id="btn-pick-folder">Carica cartella</button>
           <button type="button" class="btn btn-ghost" id="btn-load-demo">Prova con esempio</button>
         </div>
         <div class="privacy-note">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-          <span>Elaborazione 100% locale nel tuo browser: nessun log viene caricato o inviato su server esterni.</span>
+          <span>100% locale nel tuo browser: né i file di log né lo schema elettrico PDF vengono mai inviati online.</span>
         </div>
       </div>
 
+      <div class="schematic-preload-status" id="schematic-preload-status" hidden></div>
+
       <div class="capabilities-row">
         <div class="cap-item">
-          <h3>Rileva anche allarmi in INFO</h3>
-          <p>Su APOTECAbag allarmi macchina, task abortiti e fault dei driver compaiono spesso come righe <code>INFO</code>: li riconosciamo tutti.</p>
+          <h3>Sezione Fail di Dosaggio</h3>
+          <p>Estrae scarti, <code>outcomeCode</code>, lotto, farmaco, volume target, peso misurato vs tolleranza e contesto che ha causato lo scarto.</p>
         </div>
         <div class="cap-item">
-          <h3>Data &amp; Ora Locale automatica</h3>
-          <p>Legge l'intestazione <code>Local time</code>, calcola lo scarto con <code>UTC Time</code> e gestisce il cambio giorno alla mezzanotte.</p>
+          <h3>Fail Tecnici + Soluzione</h3>
+          <p>Raggruppa allarmi robot, driver, Modbus, UV ed eccezioni software e abbozza una soluzione operativa in italiano per ogni guasto.</p>
         </div>
         <div class="cap-item">
-          <h3>Niente muri di doppioni</h3>
-          <p>Compatta loop da migliaia di ripetizioni in un singolo incidente con prima/ultima occorrenza, durata, cadenza ed effetti a cascata.</p>
+          <h3>Schema Elettrico PDF Locale</h3>
+          <p>Carica il PDF EPLAN della versione macchina specifica: trova la sigla in Distinta Base, indica i fogli e li apre in anteprima.</p>
         </div>
       </div>
     </section>
@@ -115,19 +122,27 @@
     <!-- LOADING INDICATOR -->
     <section class="loading-stage" id="loading-stage" hidden>
       <div class="spinner" aria-hidden="true"></div>
-      <div class="loading-title" id="loading-title">Analisi dei file di log in corso…</div>
+      <div class="loading-title" id="loading-title">Analisi in corso…</div>
       <div class="loading-sub" id="loading-sub">Lettura righe, ricostruzione orari e correlazione anomalie</div>
     </section>
 
     <!-- RESULTS WORKSPACE -->
     <section class="workspace" id="workspace" hidden>
-      <!-- Drag overlay when files are already loaded -->
       <div class="drag-overlay" id="drag-overlay" hidden>
-        <div class="drag-overlay-box">Rilascia qui per aggiungere altri file di log all'analisi</div>
+        <div class="drag-overlay-box">Rilascia qui per aggiungere file <code>.log</code> o uno schema elettrico <code>.pdf</code></div>
       </div>
 
-      <!-- Loaded Files Chips -->
+      <!-- Loaded Files & Schematic Bar -->
       <div class="files-bar" id="files-bar"></div>
+
+      <!-- Schematic Indexing Progress Banner -->
+      <div class="schematic-progress-bar" id="schematic-progress-bar" hidden>
+        <div class="schematic-progress-head">
+          <span id="schematic-progress-text">Indicizzazione schema elettrico PDF…</span>
+          <span class="mono" id="schematic-progress-pct">0%</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="schematic-progress-fill" style="width:0%"></div></div>
+      </div>
 
       <!-- Executive Summary Banner -->
       <article class="summary-banner" id="summary-banner" data-status="critical">
@@ -142,12 +157,12 @@
             <span class="metric-value mono" id="metric-period">—</span>
           </div>
           <div class="metric">
-            <span class="metric-label">Cause principali</span>
-            <span class="metric-value" id="metric-primary">0</span>
+            <span class="metric-label">Fail di Dosaggio</span>
+            <span class="metric-value" id="metric-dosing-fails">0</span>
           </div>
           <div class="metric">
-            <span class="metric-label">Eventi anomali</span>
-            <span class="metric-value" id="metric-anomalies">0</span>
+            <span class="metric-label">Fail Tecnici principali</span>
+            <span class="metric-value" id="metric-primary">0</span>
           </div>
           <div class="metric">
             <span class="metric-label">Righe analizzate</span>
@@ -156,7 +171,7 @@
         </div>
       </article>
 
-      <!-- AI Result Panel (hidden until user runs optional AI analysis) -->
+      <!-- AI Result Panel -->
       <section class="ai-output-panel" id="ai-output-panel" hidden>
         <div class="ai-output-header">
           <span class="ai-output-title">Approfondimento AI</span>
@@ -167,28 +182,31 @@
 
       <!-- Controls & Tabs Toolbar -->
       <div class="toolbar">
-        <nav class="tabs" role="tablist" aria-label="Viste analisi">
-          <button type="button" class="tab active" role="tab" aria-selected="true" id="tab-incidents" data-view="incidents">
-            Errori spiegati <span class="tab-badge" id="badge-incidents">0</span>
+        <nav class="tabs" role="tablist" aria-label="Sezioni analisi">
+          <button type="button" class="tab" role="tab" aria-selected="false" id="tab-dosing" data-view="dosing">
+            Fail di Dosaggio <span class="tab-badge" id="badge-dosing">0</span>
+          </button>
+          <button type="button" class="tab active" role="tab" aria-selected="true" id="tab-technical" data-view="technical">
+            Fail Tecnici <span class="tab-badge" id="badge-technical">0</span>
           </button>
           <button type="button" class="tab" role="tab" aria-selected="false" id="tab-timeline" data-view="timeline">
-            Timeline cronologica
+            Timeline
           </button>
           <button type="button" class="tab" role="tab" aria-selected="false" id="tab-raw" data-view="raw">
             Log completo <span class="tab-badge" id="badge-raw">0</span>
           </button>
         </nav>
 
-        <div class="filters" id="incident-filters">
+        <div class="filters" id="technical-filters">
           <div class="search-wrap">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="search" id="search-input" placeholder="Cerca codice o messaggio…" aria-label="Cerca negli errori" />
+            <input type="search" id="search-input" placeholder="Cerca codice o messaggio…" aria-label="Cerca nei fail tecnici" />
           </div>
 
           <select id="severity-filter" aria-label="Filtra per gravità">
             <option value="all">Tutte le gravità</option>
             <option value="critical">Solo critici / allarmi / fault</option>
-            <option value="warning">Solo warning / timeout</option>
+            <option value="warning">Solo warning / avvisi</option>
           </select>
 
           <select id="file-filter" aria-label="Filtra per file" hidden>
@@ -197,16 +215,29 @@
 
           <label class="checkbox-inline" title="Separa gli effetti a cascata in schede indipendenti">
             <input type="checkbox" id="toggle-flat-cascades" />
-            <span>Mostra effetti separati</span>
+            <span>Effetti separati</span>
           </label>
         </div>
       </div>
 
-      <!-- VIEW 1: EXPLAINED INCIDENTS -->
-      <section class="view-panel" id="view-incidents">
+      <!-- VIEW 1: DOSING FAILS -->
+      <section class="view-panel" id="view-dosing" hidden>
+        <div class="dosing-stats-strip" id="dosing-stats-strip"></div>
+        <div class="incidents-list" id="dosing-list"></div>
+      </section>
+
+      <!-- VIEW 2: TECHNICAL FAILS -->
+      <section class="view-panel" id="view-technical">
+        <div class="schematic-cta-bar" id="schematic-cta-bar">
+          <div class="schematic-cta-copy">
+            <strong>Vuoi vedere foglio, fusibile e Distinta Base per ogni fail tecnico?</strong>
+            <span>Carica lo schema elettrico <code>.pdf</code> della tua revisione macchina (es. <code>_21ABF01</code>, <code>_25ABF01</code>, <code>_25ABF02</code>): viene letto solo nel tuo browser.</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-cta-schematic">Carica schema PDF</button>
+        </div>
+
         <div class="incidents-list" id="incidents-list"></div>
 
-        <!-- Background Routine Activity Disclosure -->
         <details class="routine-disclosure" id="routine-disclosure" hidden>
           <summary class="routine-summary">
             <span>Attività di background normali rilevate nel log</span>
@@ -214,14 +245,14 @@
           </summary>
           <div class="routine-body">
             <p class="routine-desc">
-              Queste righe rappresentano il normale funzionamento di background (polling dispositivi, pulizia database, telemetria) e non indicano errori: confermano che il software non era bloccato mentre si verificavano gli allarmi.
+              Righe di funzionamento ordinario (polling dispositivi, pulizia storico DB, telemetria stazioni, messaggi di avvio/chiusura) correttamente escluse dai guasti.
             </p>
             <div class="routine-grid" id="routine-grid"></div>
           </div>
         </details>
       </section>
 
-      <!-- VIEW 2: CHRONOLOGICAL TIMELINE -->
+      <!-- VIEW 3: CHRONOLOGICAL TIMELINE -->
       <section class="view-panel" id="view-timeline" hidden>
         <div class="timeline-chart-card">
           <div class="section-head">
@@ -233,14 +264,14 @@
 
         <div class="timeline-feed-card">
           <div class="section-head">
-            <h3>Sequenza cronologica degli episodi</h3>
+            <h3>Sequenza cronologica (Dosaggio + Tecnici)</h3>
             <span class="section-sub">Burst continui accorpati automaticamente in intervalli</span>
           </div>
           <ol class="timeline-list" id="timeline-list"></ol>
         </div>
       </section>
 
-      <!-- VIEW 3: RAW LOG EXPLORER -->
+      <!-- VIEW 4: RAW LOG EXPLORER -->
       <section class="view-panel" id="view-raw" hidden>
         <div class="raw-toolbar">
           <div class="search-wrap raw-search-wrap">
@@ -249,7 +280,7 @@
           </div>
           <select id="raw-level-filter" aria-label="Filtra livello log">
             <option value="all">Tutti i livelli</option>
-            <option value="anomalies">Solo anomalie rilevate</option>
+            <option value="anomalies">Solo anomalie / fail rilevati</option>
             <option value="ERROR">Solo ERROR / FATAL</option>
             <option value="WARN">Solo WARN</option>
             <option value="INFO">Solo INFO</option>
@@ -286,6 +317,29 @@
     </section>
   </main>
 
+  <!-- PDF SCHEMATIC PAGE VIEWER MODAL -->
+  <div class="modal-backdrop" id="pdf-modal" hidden role="dialog" aria-modal="true" aria-labelledby="pdf-modal-title">
+    <div class="modal-card modal-pdf">
+      <div class="modal-header">
+        <div>
+          <h3 id="pdf-modal-title">Foglio Schema Elettrico</h3>
+          <div class="pdf-modal-sub mono" id="pdf-modal-sub">—</div>
+        </div>
+        <div class="pdf-modal-controls">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pdf-prev">← Prec</button>
+          <span class="mono pdf-page-badge" id="pdf-page-badge">1 / 1</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pdf-next">Succ →</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pdf-zoom-out">−</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-pdf-zoom-in">+</button>
+          <button type="button" class="btn-icon" id="btn-close-pdf-modal" aria-label="Chiudi anteprima">&times;</button>
+        </div>
+      </div>
+      <div class="pdf-canvas-viewport" id="pdf-canvas-viewport">
+        <canvas id="pdf-canvas"></canvas>
+      </div>
+    </div>
+  </div>
+
   <!-- OPTIONAL AI MODAL -->
   <div class="modal-backdrop" id="ai-modal" hidden role="dialog" aria-modal="true" aria-labelledby="ai-modal-title">
     <div class="modal-card">
@@ -295,8 +349,7 @@
       </div>
       <div class="modal-body">
         <p class="modal-note">
-          Invia solo il riepilogo deduplicato degli errori (mai l'intero file) a un modello AI per ottenere una seconda opinione tecnica.
-          La chiave API resta salvata solo in questa sessione del browser.
+          Invia solo il riepilogo deduplicato degli errori (mai l'intero file di log né lo schema PDF) a un modello AI per ottenere una seconda opinione tecnica.
         </p>
         <div class="form-field">
           <label for="ai-provider">Provider</label>
@@ -321,7 +374,10 @@
   <!-- TOAST NOTIFICATION -->
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
+  <!-- Client-side PDF.js library for 100% local schematic PDF reading -->
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script defer src="js/parser.js"></script>
+  <script defer src="js/schematic.js"></script>
   <script defer src="js/diagnostics.js"></script>
   <script defer src="js/exporter.js"></script>
   <script defer src="js/app.js"></script>

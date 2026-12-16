@@ -1,6 +1,7 @@
-# Prevent accidental commits of real machine log files
+# Prevent accidental commits of real machine logs or electrical schematics
 *.log
 *.txt
+*.pdf
 !README.md
 .DS_Store
 Thumbs.db

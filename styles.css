@@ -1609,3 +1609,342 @@ select:focus,
     break-inside: avoid;
   }
 }
+
+/* ==========================================================================
+   Dosing Fails, Solutions, Schematic Cross-Reference & PDF Viewer Modal
+   ========================================================================== */
+
+.dosing-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.dosing-stat-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dosing-stat-label {
+  font-size: 12px;
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.dosing-stat-val {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+}
+
+.dosing-stat-val.is-ok { color: var(--ok-fg); }
+.dosing-stat-val.is-fail { color: var(--crit-fg); }
+
+.dosing-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--bg-code);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+}
+
+.dosing-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dosing-meta-k {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.dosing-meta-v {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  word-break: break-word;
+}
+
+.context-triggers-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+}
+
+/* Proposed Italian Solution Box on Technical Fails */
+.solution-box {
+  background: var(--accent-soft);
+  border: 1px solid rgba(15, 110, 110, 0.22);
+  border-radius: var(--radius-sm);
+  padding: 13px 16px;
+}
+
+.solution-box h4 {
+  margin: 0 0 5px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent-ink);
+}
+
+.solution-text {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-primary);
+  line-height: 1.6;
+}
+
+/* Schematic CTA & Progress Bar */
+.schematic-cta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 13px 18px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-xs);
+}
+
+.schematic-cta-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13.5px;
+  color: var(--ink-secondary);
+}
+
+.schematic-cta-copy strong {
+  color: var(--ink-primary);
+}
+
+.schematic-preload-status {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+}
+
+.schematic-progress-bar {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 16px;
+  margin-bottom: 16px;
+}
+
+.schematic-progress-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.progress-track {
+  height: 7px;
+  background: var(--bg-subtle);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 120ms ease;
+}
+
+.file-chip.is-schematic {
+  background: var(--accent-soft);
+  border-color: rgba(15, 110, 110, 0.25);
+  color: var(--accent-ink);
+}
+
+/* Schematic Cross-Reference Block inside Technical Incident Cards */
+.schematic-ref-box {
+  background: var(--bg-code);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.schematic-ref-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.schematic-ref-head h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--ink-primary);
+}
+
+.schematic-ref-file {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.schematic-warn-note {
+  font-size: 12.5px;
+  color: var(--warn-fg);
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-radius: 5px;
+  padding: 6px 10px;
+}
+
+.bom-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bom-row {
+  font-size: 12.5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 6px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.bom-sef {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+
+.bom-desc {
+  color: var(--ink-primary);
+  flex: 1;
+}
+
+.sheet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sheet-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.sheet-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.sheet-btn-id {
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.nearby-tags {
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+/* PDF Viewer Modal */
+.modal-pdf {
+  max-width: min(1160px, 96vw);
+  width: 96vw;
+  height: 90vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.pdf-modal-sub {
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+
+.pdf-modal-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pdf-page-badge {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  padding: 0 6px;
+}
+
+.pdf-canvas-viewport {
+  flex: 1;
+  overflow: auto;
+  background: #dfe4e1;
+  padding: 18px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.pdf-canvas-viewport canvas {
+  background: #ffffff;
+  box-shadow: var(--shadow-md);
+}
+
+.sev-pill.dosing {
+  background: #fdf2f8;
+  color: #9d174d;
+  border: 1px solid #f5c2d9;
+}
+
+@media (max-width: 860px) {
+  .dosing-stats-strip {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

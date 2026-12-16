@@ -1,30 +1,21 @@
 # Analisi Log APOTECAbag
 
-Applicazione web statica (HTML/CSS/JS puri, **100% locale nel browser**) per analizzare file di log di **Loccioni APOTECAbag** (e log testuali generici), identificare errori, allarmi macchina, guasti hardware e loop ripetitivi, ricostruire data e ora locale e spiegare in italiano cosa è successo.
+Applicazione web statica (**100% locale nel browser**) per analizzare file di log **Loccioni APOTECAbag** e (opzionalmente) incrociarli in locale con gli **schemi elettrici PDF EPLAN** della macchina.
 
 ## Funzionalità principali
 
-- **Parser nativo Loccioni APOTECAbag**:
-  - Legge l'intestazione di sessione (`Proc`, `Assy`, `User identity`, `Local time`) e calcola automaticamente lo scarto tra `UTC Time` e ora locale, gestendo anche il cambio giorno alla mezzanotte e file multi-sessione.
-  - Gestisce righe multilinea e fallback automatico per file di log generici (`.log`, `.txt`).
-- **Rilevamento anomalie anche a livello `INFO`**:
-  - Intercetta allarmi macchina (`Due to alarm: ...`), task abortiti, guasti driver hardware (es. `Shaker1/2 driver fault`), timeout di arresto task (`Final::StopTasks`), eccezioni `.NET` e livelli `WARN`/`ERROR`/`FATAL`.
-- **Raggruppamento loop e correlazione cause → effetti**:
-  - Compatta migliaia di righe ripetitive in incidenti leggibili con prima/ultima occorrenza, durata e cadenza.
-  - Collega automaticamente gli effetti a cascata (timeout secondari, task rimasti in attesa) all'allarme scatenante sullo stesso thread.
-- **Viste integrate**:
-  - **Errori spiegati**: diagnosi in italiano, controlli consigliati e righe di contesto (`±2` righe).
-  - **Timeline cronologica**: distribuzione oraria delle anomalie ed episodi accorpati.
-  - **Log completo**: esploratore paginato per decine di migliaia di righe con ricerca, filtro livello e salto a numero di riga.
-- **Esportazione & AI opzionale**:
-  - Esporta in **Markdown (`.md`)**, **CSV (`.csv`)**, **Stampa/PDF**, copia prompt compatto per AI o approfondimento diretto tramite propria API key (Gemini / OpenAI).
+- **Sezione dedicata *Fail di Dosaggio***:
+  - Estrae scarti e fallimenti di dosaggio (`Part::SetOutcome` con `rejected: True` / `outcomeCode`, `CheckInjection::Evaluate`), lotto, farmaco, sacca sorgente/finale, volume target, peso misurato vs fascia di tolleranza (riconoscendo sovradosaggio e sottodosaggio) e contesto scatenante immediatamente precedente.
+  - Mostra le statistiche di produzione (dosaggi OK, fail/scarti, tasso di successo, lotti rilevati).
+- **Sezione dedicata *Fail Tecnici* con soluzione proposta in italiano**:
+  - Rileva allarmi macchina (`DiagnosticMessage::OnFired`, `Due to alarm:`), allarmi Robot (`AutoHome failed`, `Gripper State Error`, `NOT READY`), guasti driver (`Shaker1/2`), `Modbus`, `STOP BUTTON`, errori stampante ed eccezioni `.NET`, filtrando automaticamente il rumore benigno di avvio/chiusura.
+  - Compatta i loop ripetitivi per episodio/giorno, correla gli effetti a cascata e propone una **soluzione operativa in italiano** per ogni guasto tecnico.
+- **Lettore locale Schema Elettrico PDF (EPLAN)**:
+  - Trascina qualsiasi revisione di schema elettrico `.pdf` direttamente nella pagina insieme ai `.log`: l'indicizzazione avviene **100% nel browser tramite PDF.js** (nessun PDF o dato tecnico viene mai inviato online).
+  - Incrocia automaticamente le sigle e i sottosistemi con Distinta Base (BOM) e fogli elettrici, con anteprima zoomabile del foglio PDF direttamente dentro la pagina.
+- **Timeline cronologica, Log completo ed Esportazione**:
+  - Switch istantaneo **Ora Locale / UTC**, esploratore log paginato, esportazione **Markdown (`.md`)**, **CSV (`.csv`)**, stampa PDF e approfondimento AI opzionale.
 
-## Utilizzo
+## Privacy
 
-Apri direttamente `index.html` nel browser (non richiede installazione né server), oppure avvia un server statico locale:
-
-```bash
-python3 -m http.server 8080
-```
-
-Tutti i file caricati vengono elaborati esclusivamente nella memoria del browser.
+Tutti i file `.log` e `.pdf` caricati restano esclusivamente nella memoria del browser dell'utente e non vengono mai trasmessi a server esterni.
